@@ -18,7 +18,7 @@ The browser dashboard collects a symbol-only watchlist and displays a live or pr
 |---|---|---|
 | Static dashboard | Watchlist UX, demo mode, pause state, review packet display | `index.html`, `app.js`, `styles.css` |
 | Workflow contract | Ordered task behavior and limits | `agent/workflow-of-tasks.md`, `agent/task-specs/` |
-| Persistent state | Private watchlists, evidence, runs, review packets, lessons | `supabase/migrations/002_stockbrief.sql` |
+| Persistent state | Private watchlists, evidence, runs, review packets, lessons, schedules, and delivery receipts | `supabase/migrations/002_stockbrief.sql`, `003_market_report_workflow.sql`, `004_delivery_and_benchmark.sql` |
 | Synthesis controller | Auth, input/policy validation, idempotency, OpenAI call, persistence | `supabase/functions/run-stockbrief/index.ts` |
 | Runtime controls | Hosting, memory, permission rules | `runtime/` |
 
@@ -28,7 +28,8 @@ The browser dashboard collects a symbol-only watchlist and displays a live or pr
 - Output contract: strict JSON schema with movement, cautious explanation, neutral suggestions, citations, limitations, and `supported`/`held_for_review` status.
 - Privacy setting: `store: false` in the OpenAI request; account email is not included in the model input.
 - Required secret: `OPENAI_API_KEY` in Supabase Secrets.
-- Optional safe settings: `OPENAI_MODEL`, `ALLOWED_ORIGIN`.
+- Optional safe settings: `OPENAI_MODEL`, `OPENAI_COMPARISON_MODEL`, `ALLOWED_ORIGIN`.
+- Delivery settings: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `STOCKBRIEF_CRON_SECRET` are server-side only. The `process_due_schedules` action is protected by that secret and is intended to be invoked by Supabase Cron.
 - No credentials are stored in the repository.
 
 ## 4. Tools and integrations
@@ -39,11 +40,11 @@ The browser dashboard collects a symbol-only watchlist and displays a live or pr
 | OpenAI Responses API | Produce structured, policy-constrained briefing language | Adapter and live response/fallback verified |
 | Market data API | Supply price and news evidence | Finnhub quote/news retrieval verified; provider freshness can still limit detail |
 | Approved context sources | Supply source-backed context | Finnhub Company News verified |
-| Email provider | Send one validated briefing | Provider not selected/connected |
+| Email provider | Send one validated briefing | Resend adapter implemented; provider secrets/Cron setup pending |
 
 ## 5. Data and persistence
 
-Migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` create owner-scoped tables for symbol-only watchlists, optional schedules, market evidence, context evidence, briefing runs, review packets, lessons, reviewers, agent settings, and problem reports. RLS policies restrict owner data and expose review controls only to active reviewers. The unique `(user_id, idempotency_key)` constraint prevents duplicate runs, and reviewer lessons are unique per run/outcome. Backup/restore and production retention are not verified.
+Migrations `002_stockbrief.sql`, `003_market_report_workflow.sql`, and `004_delivery_and_benchmark.sql` create owner-scoped tables for symbol-only watchlists, optional schedules, market evidence, context evidence, briefing runs, review packets, lessons, reviewers, agent settings, problem reports, and delivery receipts. RLS policies restrict owner data and expose review controls only to active reviewers. The unique `(user_id, idempotency_key)` constraint prevents duplicate runs, and reviewer lessons are unique per run/outcome. Backup/restore and production retention are not verified.
 
 ## 6. Workflow controls and human review
 
@@ -51,7 +52,7 @@ The controller owns authentication, evidence-only inputs, idempotency, output sc
 
 ## 7. Setup and operation
 
-1. Confirm Supabase migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` are applied.
+1. Confirm Supabase migrations `002_stockbrief.sql`, `003_market_report_workflow.sql`, and `004_delivery_and_benchmark.sql` are applied.
 2. Confirm `OPENAI_API_KEY` and `FINNHUB_API_KEY` are in Supabase Secrets.
 3. Confirm `supabase/functions/run-stockbrief/` is deployed.
 4. Enable Anonymous Sign-Ins or use a confirmed account.
@@ -63,7 +64,7 @@ The local demo can be previewed from `our_team_agent/` with a static server. It 
 
 ## 8. Verification limits
 
-The static dashboard was verified locally and in connected mode for initial render, demo run, anonymous save, live/previous-close reports, pause blocking, download, and review-dialog behavior. Code syntax and whitespace checks passed; Deno type-checking was not available in the local environment. Supabase migration, Edge Function deployment, OpenAI fallback, and live source retrieval were verified. Email delivery and the final GitHub Pages deployment remain pending.
+The static dashboard was verified locally and in connected mode for initial render, demo run, anonymous save, live/previous-close reports, pause blocking, download, and review-dialog behavior. The model benchmark script and browser JavaScript passed Node syntax checks; repository whitespace checks passed. Deno type-checking was not available in the local environment. The provider delivery path and benchmark are implemented but still need a production Resend sender/secret, migration 004, Cron/Vault setup, and two live model runs before they can be called connected. The final GitHub Pages deployment still needs the one-time Pages source setting.
 
 ## 9. System engineer review register
 
@@ -71,6 +72,6 @@ The static dashboard was verified locally and in connected mode for initial rend
 |---|---|---|---|---|
 | P0 | Supabase migration/function | Applied migration and deployed function; pass connected N1–N3 and E1 tests without cross-user reads. | Manu and Zoe | Verified for prototype |
 | P0 | Market/context adapters | Finnhub quote/news retrieval and freshness/source labeling are connected; continue monitoring stale-provider responses. | Manu and Zoe | Provider freshness can limit report detail |
-| P0 | Email delivery adapter | Select provider, send the authenticated account’s scheduled report, validate delivery idempotency, and record provider status. | Unassigned | Blocks actual email delivery; schedule records alone are not delivery |
+| P0 | Provider activation and scheduler | Add Resend secrets, verify the sender, apply migration 004, and enable the documented Supabase Cron/Vault job. | Project owner | The code path is implemented; production delivery remains disabled until this setup is completed |
 | P1 | Frontend auth/config | Sign-in, anonymous session, publishable key, function URL, and RLS-aware client are connected; verify the Pages base path after enabling Actions source. | Manu and Zoe | Blocks public URL verification |
 | P1 | Handoff/test evidence | Run the documented Builder Kit cases and attach observed receipts or a recording. | Manu and Zoe | Recommended before final submission |

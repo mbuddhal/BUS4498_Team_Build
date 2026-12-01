@@ -1,6 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const MODEL = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
+const COMPARISON_MODEL = Deno.env.get("OPENAI_COMPARISON_MODEL") || "gpt-6.1-sol";
+const ALLOWED_MODELS = new Set([MODEL, COMPARISON_MODEL]);
 const SKILL_VERSION = "stockbrief-briefing@1.0.0";
 const OPENAI_API_URL = "https://api.openai.com/v1/responses";
 const FINNHUB_API_URL = "https://finnhub.io/api/v1";
@@ -85,7 +87,7 @@ function createAdminClient(supabaseUrl: string) {
 
 function responseEnvelope(status: string, reasons: string[], dryRun: boolean, startedAt: number, usage = { model: MODEL, input_tokens: 0, output_tokens: 0 }) {
   return {
-    ok: status === "approved" || status === "held" || status === "scheduled",
+    ok: status === "approved" || status === "held" || status === "scheduled" || status === "processed",
     status,
     reasons,
     dry_run: dryRun,
@@ -228,6 +230,184 @@ function composeDryRun(symbols: string[], marketEvidence: Evidence[], contextEvi
   return { overall_note: "Dry run only; no database write, delivery, or permission change occurred.", briefing: cards };
 }
 
+function htmlEscape(value: unknown) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function formatMoney(value: unknown) {
+  const number = Number(value);
+  return Number.isFinite(number) ? `$${number.toFixed(2)}` : "—";
+}
+
+function formatPercent(value: unknown) {
+  const number = Number(value);
+  return Number.isFinite(number) ? `${number >= 0 ? "+" : ""}${number.toFixed(2)}%` : "—";
+}
+
+function reportEmailContent(result: any, schedule: any) {
+  const marketEvidence = Array.isArray(result?.market_evidence) ? result.market_evidence : [];
+  const contextEvidence = Array.isArray(result?.context_evidence) ? result.context_evidence : [];
+  const briefing = Array.isArray(result?.briefing) ? result.briefing : [];
+  const dateLabel = new Intl.DateTimeFormat("en-US", { timeZone: schedule?.timezone || "America/Los_Angeles", dateStyle: "medium" }).format(new Date());
+  const subject = `StockBrief market-close report · ${dateLabel}`;
+  const rows = marketEvidence.map((item: any) => {
+    const headlines = contextEvidence.filter((context: any) => context.symbol === item.symbol).slice(0, 3);
+    const explanation = briefing.find((entry: any) => entry.symbol === item.symbol)?.explanation || "No additional explanation was returned.";
+    return {
+      symbol: item.symbol,
+      facts: `${item.symbol}: current ${formatMoney(item.price)} · open ${formatMoney(item.open_price)} · high ${formatMoney(item.high_price)} · low ${formatMoney(item.low_price)} · change ${formatPercent(item.percent_change)}`,
+      explanation,
+      headlines,
+    };
+  });
+  const text = [
+    subject,
+    "",
+    ...rows.flatMap((row: any) => [
+      row.facts,
+      `Explanation: ${row.explanation}`,
+      row.headlines.length ? `News: ${row.headlines.map((item: any) => item.claim).join(" | ")}` : "News: No related headline was returned.",
+      "",
+    ]),
+    "This is a market-monitoring report, not investment advice. Prices and headlines were retrieved at the scheduled run time.",
+  ].join("\n");
+  const html = `<h1>${htmlEscape(subject)}</h1>${rows.map((row: any) => `<section><h2>${htmlEscape(row.symbol)}</h2><p><strong>${htmlEscape(row.facts)}</strong></p><p>${htmlEscape(row.explanation)}</p>${row.headlines.length ? `<h3>Related headlines</h3><ul>${row.headlines.map((item: any) => `<li><a href="${htmlEscape(item.source_url)}">${htmlEscape(item.claim)}</a></li>`).join("")}</ul>` : "<p>No related headline was returned.</p>"}</section>`).join("")}<p>This is a market-monitoring report, not investment advice. Prices and headlines were retrieved at the scheduled run time.</p>`;
+  return { subject, text, html };
+}
+
+async function sendResendEmail(to: string, content: { subject: string; text: string; html: string }) {
+  const apiKey = Deno.env.get("RESEND_API_KEY");
+  const from = Deno.env.get("RESEND_FROM_EMAIL");
+  if (!apiKey || !from) throw new Error("email_provider_not_configured");
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: [to], subject: content.subject, text: content.text, html: content.html }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`resend_${response.status}`);
+  if (!body?.id) throw new Error("resend_missing_message_id");
+  return { provider: "resend", message_id: String(body.id), status: "accepted" };
+}
+
+function cronSecretMatches(req: Request) {
+  const expected = Deno.env.get("STOCKBRIEF_CRON_SECRET");
+  return Boolean(expected && req.headers.get("X-StockBrief-Cron-Secret") === expected);
+}
+
+function localScheduleParts(timezone: string, date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  return Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+}
+
+function isMarketCloseWindow(schedule: any, date = new Date()) {
+  try {
+    const parts = localScheduleParts(String(schedule?.timezone || "America/Los_Angeles"), date);
+    const weekday = String(parts.weekday || "");
+    const hour = Number(parts.hour);
+    const minute = Number(parts.minute);
+    return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday) && hour === 13 && minute >= 0 && minute < 15;
+  } catch {
+    return false;
+  }
+}
+
+function localDateKey(schedule: any, date = new Date()) {
+  const parts = localScheduleParts(String(schedule?.timezone || "America/Los_Angeles"), date);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+async function callOpenAI(model: string, apiKey: string, instructions: string, input: string) {
+  const response = await fetch(OPENAI_API_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      store: false,
+      instructions,
+      input,
+      reasoning: { effort: "low" },
+      text: { format: { type: "json_schema", name: "stockbrief_output", strict: true, schema: outputSchema } },
+    }),
+  });
+  const responseBody = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`openai_${response.status}`);
+  const usage = { model, input_tokens: Number(responseBody?.usage?.input_tokens || 0), output_tokens: Number(responseBody?.usage?.output_tokens || 0) };
+  const text = extractOutputText(responseBody);
+  let output: any;
+  try {
+    output = JSON.parse(text);
+  } catch {
+    throw new Error("model_invalid_json");
+  }
+  if (containsProhibitedAdvice({ overall_note: output.overall_note, briefing: output.briefing })) throw new Error("policy_validation_failed");
+  return { output, usage };
+}
+
+async function processDueSchedules(admin: any, supabaseUrl: string, startedAt: number) {
+  const { data: schedules, error } = await admin.from("report_schedules").select("id,user_id,watchlist_id,recipient_email,report_scope,timezone,status,last_sent_at,last_attempt_at,last_delivery_status,watchlists(id,symbols,is_active,paused)").eq("status", "active").limit(100);
+  if (error) return json({ ...responseEnvelope("failed", ["schedule_lookup_failed"], false, startedAt), error: error.message }, 500);
+  const serviceKey = serviceRoleKey();
+  if (!serviceKey) return json({ ...responseEnvelope("failed", ["admin_secret_not_configured"], false, startedAt) }, 503);
+  const results: any[] = [];
+  for (const schedule of schedules || []) {
+    if (!isMarketCloseWindow(schedule)) { results.push({ id: schedule.id, status: "not_due" }); continue; }
+    const watchlist = Array.isArray(schedule.watchlists) ? schedule.watchlists[0] : schedule.watchlists;
+    const symbols = Array.isArray(watchlist?.symbols) ? watchlist.symbols : [];
+    if (!watchlist?.is_active || watchlist?.paused || !symbols.length) {
+      await admin.from("report_schedules").update({ last_attempt_at: new Date().toISOString(), last_delivery_status: "failed", last_error: "watchlist_unavailable" }).eq("id", schedule.id);
+      results.push({ id: schedule.id, status: "failed", reason: "watchlist_unavailable" });
+      continue;
+    }
+    const scheduleDate = localDateKey(schedule);
+    if (schedule.last_sent_at && localDateKey(schedule, new Date(schedule.last_sent_at)) === scheduleDate) { results.push({ id: schedule.id, status: "already_sent" }); continue; }
+    if (schedule.last_delivery_status === "processing" && schedule.last_attempt_at && Date.now() - new Date(schedule.last_attempt_at).getTime() < 10 * 60 * 1000) { results.push({ id: schedule.id, status: "in_progress" }); continue; }
+    const attemptKey = schedule.last_attempt_at ? new Date(schedule.last_attempt_at).getTime() : Date.now();
+    const idempotencyKey = `SB-SCHEDULE-${schedule.id}-${scheduleDate}-${attemptKey}`;
+    const { data: existingRun } = await admin.from("briefing_runs").select("id,status,delivery_status").eq("user_id", schedule.user_id).eq("idempotency_key", idempotencyKey).maybeSingle();
+    if (existingRun?.delivery_status === "accepted") { results.push({ id: schedule.id, status: "already_sent", run_id: existingRun.id }); continue; }
+    await admin.from("report_schedules").update({ last_attempt_at: new Date().toISOString(), last_delivery_status: "processing", last_error: null }).eq("id", schedule.id);
+    try {
+      const response = await fetch(`${supabaseUrl}/functions/v1/run-stockbrief`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${serviceKey}`, "X-StockBrief-Cron-Secret": Deno.env.get("STOCKBRIEF_CRON_SECRET") || "", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "briefing", internal_schedule: true, internal_user_id: schedule.user_id, internal_user_email: schedule.recipient_email, symbols, report_scope: schedule.report_scope === "previous_close" ? "previous_close" : "live", idempotency_key: idempotencyKey }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.status === "failed" || result?.status === "held_for_review" || result?.error) {
+        const reason = result?.status === "held_for_review" ? "review_required_before_email" : String(result?.error || result?.reasons?.[0] || `briefing_${response.status}`).slice(0, 500);
+        await admin.from("report_schedules").update({ last_delivery_status: result?.status === "held_for_review" ? "held_for_review" : "failed", last_error: reason }).eq("id", schedule.id);
+        results.push({ id: schedule.id, status: result?.status === "held_for_review" ? "held_for_review" : "failed", reason, run_id: result?.run_id || null });
+        continue;
+      }
+      const content = reportEmailContent(result, schedule);
+      const delivery = await sendResendEmail(schedule.recipient_email, content);
+      await admin.from("report_schedules").update({ last_sent_at: new Date().toISOString(), last_delivery_status: delivery.status, provider_message_id: delivery.message_id, last_run_id: result.run_id, last_error: null }).eq("id", schedule.id);
+      await admin.from("briefing_runs").update({ delivery_status: "accepted" }).eq("id", result.run_id).eq("user_id", schedule.user_id);
+      results.push({ id: schedule.id, status: "accepted", provider: delivery.provider, message_id: delivery.message_id, run_id: result.run_id });
+    } catch (scheduleError) {
+      const reason = String(scheduleError instanceof Error ? scheduleError.message : "schedule_delivery_failed").slice(0, 500);
+      await admin.from("report_schedules").update({ last_delivery_status: "failed", last_error: reason }).eq("id", schedule.id);
+      results.push({ id: schedule.id, status: "failed", reason });
+    }
+  }
+  return json({ ...responseEnvelope("processed", ["schedule_processor_completed"], false, startedAt), processed: results });
+}
+
 const outputSchema = {
   type: "object",
   additionalProperties: false,
@@ -260,20 +440,30 @@ async function main(req: Request) {
   if (req.method === "GET") return json({ ok: true, ready: Boolean(Deno.env.get("SUPABASE_URL")), message: "StockBrief controller ready", statuses: ["approved", "held", "paused", "duplicate", "failed"] });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
+
+  const action = String(body?.action || "briefing");
+  const admin = supabaseUrl ? createAdminClient(supabaseUrl) : null;
+  if (action === "process_due_schedules") {
+    if (!cronSecretMatches(req)) return json({ error: "scheduler_authentication_required" }, 401);
+    if (!supabaseUrl || !admin) return json({ error: "admin_secret_not_configured" }, 503);
+    return processDueSchedules(admin, supabaseUrl, startedAt);
+  }
+
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return json({ error: "authentication_required" }, 401);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
   if (!supabaseUrl || !supabaseKey) return json({ error: "supabase_not_configured" }, 503);
 
-  const supabase = createClient(supabaseUrl, supabaseKey, { global: { headers: { Authorization: authHeader } } });
-  const admin = createAdminClient(supabaseUrl);
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError || !userData.user) return json({ error: "invalid_session" }, 401);
-
-  let body: any;
-  try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  const internalSchedule = action === "briefing" && body?.internal_schedule === true && cronSecretMatches(req);
+  const supabase = internalSchedule ? admin : createClient(supabaseUrl, supabaseKey, { global: { headers: { Authorization: authHeader } } });
+  if (!supabase) return json({ error: "admin_secret_not_configured" }, 503);
+  const authResult = internalSchedule ? { data: { user: { id: String(body?.internal_user_id || ""), email: String(body?.internal_user_email || "") } } } : await supabase.auth.getUser();
+  const userData: any = authResult.data;
+  if (!userData?.user?.id) return json({ error: "invalid_session" }, 401);
+  if (internalSchedule && !isEmail(String(userData.user.email || ""))) return json({ error: "internal_recipient_email_invalid" }, 400);
 
   const symbols = Array.isArray(body?.symbols) ? body.symbols.map((symbol: unknown) => String(symbol).trim().toUpperCase()).filter(Boolean) : [];
   const reportScope = body?.report_scope === "previous_close" ? "previous_close" : "live";
@@ -282,18 +472,23 @@ async function main(req: Request) {
   const idempotencyKey = String(body?.idempotency_key || req.headers.get("Idempotency-Key") || "").trim();
   const dryRun = body?.dry_run === true;
   const requestedModel = String(body?.model || MODEL);
-  const action = String(body?.action || "briefing");
 
-  if (requestedModel !== MODEL) return json(responseEnvelope("failed", [`model_not_allowed:${requestedModel}`], dryRun, startedAt), 400);
+  if (!ALLOWED_MODELS.has(requestedModel) || (!dryRun && requestedModel !== MODEL)) return json(responseEnvelope("failed", [`model_not_allowed:${requestedModel}`], dryRun, startedAt), 400);
 
   if (action !== "briefing") {
     if (action === "schedule_report") {
       const email = String(userData.user.email || "").trim();
       if (!isEmail(email)) return json(responseEnvelope("failed", ["email_required_for_scheduling"], dryRun, startedAt), 403);
       if (dryRun) return json({ ...responseEnvelope("scheduled", ["dry_run_no_write"], true, startedAt), scheduled: false, recipient_email: email });
+      let watchlistId = body?.watchlist_id || null;
+      if (!watchlistId) {
+        const { data: watchlist } = await supabase.from("watchlists").select("id").eq("user_id", userData.user.id).eq("is_active", true).maybeSingle();
+        watchlistId = watchlist?.id || null;
+      }
+      if (!watchlistId) return json(responseEnvelope("failed", ["watchlist_required_for_scheduling"], dryRun, startedAt), 400);
       const schedulePayload = {
         user_id: userData.user.id,
-        watchlist_id: body?.watchlist_id || null,
+        watchlist_id: watchlistId,
         recipient_email: email,
         schedule_kind: "market_close",
         report_scope: reportScope,
@@ -307,7 +502,8 @@ async function main(req: Request) {
         : supabase.from("report_schedules").insert(schedulePayload);
       const { data, error } = await scheduleRequest.select("id,recipient_email,schedule_kind,report_scope,timezone,status").single();
       if (error) return json(responseEnvelope("failed", ["schedule_save_failed"], dryRun, startedAt), 500);
-      return json({ ...responseEnvelope("scheduled", ["market_close_schedule_saved", "email_provider_required_for_delivery"], dryRun, startedAt), scheduled: true, schedule: data });
+      const providerReady = Boolean(Deno.env.get("RESEND_API_KEY") && Deno.env.get("RESEND_FROM_EMAIL") && Deno.env.get("STOCKBRIEF_CRON_SECRET"));
+      return json({ ...responseEnvelope("scheduled", ["market_close_schedule_saved", providerReady ? "provider_configured_cron_setup_required" : "email_provider_required_for_delivery"], dryRun, startedAt), scheduled: true, schedule: data });
     }
     if (!admin) return json(responseEnvelope("failed", ["admin_secret_not_configured"], dryRun, startedAt), 503);
     const reviewer = await isReviewer(admin, userData.user.id);
@@ -356,7 +552,7 @@ async function main(req: Request) {
   if (symbols.length < 1 || symbols.length > settings.max_symbols || symbols.some((symbol) => !validSymbol(symbol))) return json({ ...responseEnvelope("failed", [`invalid_symbols:1-${settings.max_symbols}`], dryRun, startedAt), error: "invalid_symbols", message: `Provide between 1 and ${settings.max_symbols} valid symbols.` }, 400);
   if (!idempotencyKey || idempotencyKey.length > 100) return json({ error: "idempotency_key_required" }, 400);
   if (marketEvidence.some((item) => !symbols.includes(item.symbol))) return json({ error: "evidence_symbol_mismatch" }, 400);
-  const lessons = await loadRelevantLessons(admin, userData.user.id, symbols);
+  const lessons = dryRun ? [] : await loadRelevantLessons(admin, userData.user.id, symbols);
 
   const finnhubKey = Deno.env.get("FINNHUB_API_KEY");
   if (!marketEvidence.length) {
@@ -368,12 +564,6 @@ async function main(req: Request) {
     } catch (error) {
       return json({ error: "market_data_unavailable", message: error instanceof Error ? error.message : "Finnhub did not return usable evidence." }, 502);
     }
-  }
-
-  if (dryRun) {
-    const output = composeDryRun(symbols, marketEvidence, contextEvidence);
-    const held = output.briefing.some((item) => item.support_status === "held_for_review");
-    return json({ ...responseEnvelope(held ? "held" : "approved", held ? ["evidence_gap_requires_review"] : ["evidence_checked"], true, startedAt, { model: requestedModel, input_tokens: 0, output_tokens: 0 }), report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, skill: SKILL_VERSION, output, checked_controls: ["pause", "symbol_limit", "freshness", "source_metadata", "non_advice", "duplicate_key"], memory: "dry_run_does_not_read_or_write_lessons" });
   }
 
   const openaiKey = Deno.env.get("OPENAI_API_KEY");
@@ -403,25 +593,19 @@ async function main(req: Request) {
     "Return only the requested JSON structure. The market facts are displayed separately from your cautious explanation.",
   ].join(" ");
 
+  if (dryRun) {
+    try {
+      const { output, usage } = await callOpenAI(requestedModel, openaiKey, instructions, input);
+      const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review");
+      return json({ ...responseEnvelope(needsReview ? "held" : "approved", needsReview ? ["evidence_gap_requires_review"] : ["evidence_checked"], true, startedAt, usage), model: requestedModel, report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, briefing: output.briefing, output, skill: SKILL_VERSION, checked_controls: ["pause", "symbol_limit", "freshness", "source_metadata", "non_advice", "duplicate_key"], memory: "dry_run_does_not_read_or_write_lessons" });
+    } catch (error) {
+      const errorCode = error instanceof Error ? error.message : "unknown_error";
+      return json({ ...responseEnvelope("failed", [`dry_run_model_failed:${errorCode}`], true, startedAt, { model: requestedModel, input_tokens: 0, output_tokens: 0 }), error: "dry_run_model_failed", message: errorCode }, 502);
+    }
+  }
+
   try {
-    const response = await fetch(OPENAI_API_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL,
-        store: false,
-        instructions,
-        input,
-        reasoning: { effort: "low" },
-        text: { format: { type: "json_schema", name: "stockbrief_output", strict: true, schema: outputSchema } },
-      }),
-    });
-    const responseBody = await response.json();
-    if (!response.ok) throw new Error(`openai_${response.status}`);
-    const usage = { model: MODEL, input_tokens: Number(responseBody?.usage?.input_tokens || 0), output_tokens: Number(responseBody?.usage?.output_tokens || 0) };
-    const text = extractOutputText(responseBody);
-    const output = JSON.parse(text);
-    if (containsProhibitedAdvice({ overall_note: output.overall_note, briefing: output.briefing })) throw new Error("policy_validation_failed");
+    const { output, usage } = await callOpenAI(MODEL, openaiKey, instructions, input);
 
     const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review");
     await supabase.from("briefing_runs").update({ status: needsReview ? "held_for_review" : "completed", output, completed_at: new Date().toISOString() }).eq("id", runId).eq("user_id", userData.user.id);

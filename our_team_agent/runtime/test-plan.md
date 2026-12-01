@@ -26,7 +26,7 @@ Group 2 adds controller actions for `review_decision`, `report_problem`, and `se
 
 ## Models to compare
 
-The specified model path is OpenAI Responses API with `gpt-6-luna`. A second callable model must be selected and tested before the final demo comparison; no model pass rate, seconds, or cost may be reported until both models have actually run the same cases. Demo-mode cases do not claim model usage.
+The specified model path is OpenAI Responses API with `gpt-6-luna`. The comparison path is `gpt-6.1-sol`, configured with `OPENAI_COMPARISON_MODEL` and accepted only when `dry_run: true`. `scripts/model-benchmark.mjs` runs the same synthetic cases against both models and reports measured pass rate, seconds, token usage, and estimated cost. Demo-mode cases do not claim model usage, and a benchmark row with a model error or fallback is not counted as a successful model pass.
 
 ## Normal cases
 

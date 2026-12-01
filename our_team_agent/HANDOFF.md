@@ -14,7 +14,7 @@ StockBrief is a watchlist market-report prototype for busy students. It accepts 
 ### First-time setup for connected mode
 
 1. In Supabase Auth, enable Anonymous Sign-Ins, or use a confirmed test account.
-2. Confirm the production project has migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` applied.
+2. Confirm the production project has migrations `002_stockbrief.sql`, `003_market_report_workflow.sql`, and `004_delivery_and_benchmark.sql` applied.
 3. Confirm the `run-stockbrief` Edge Function is active.
 4. Keep `OPENAI_API_KEY` and `FINNHUB_API_KEY` in Supabase Edge Function Secrets only. Never paste them into the website or repository.
 5. Open the connected link, click **Continue anonymously** or sign in, enter symbols, click **Save watchlist**, and click **Run live report**.
@@ -59,7 +59,7 @@ Run these in demo mode unless the case says connected mode. Record the commit, U
 
 - Input: connected non-anonymous test account with an email; saved symbols `AAPL`.
 - Steps: authenticate; save; click **Schedule market-close email**.
-- Expected result: one account-scoped schedule is saved. Anonymous sessions are refused. The current build reports that an email provider is still required for actual delivery; it must not claim that an email was delivered.
+- Expected result: one account-scoped schedule is saved. Anonymous sessions are refused. Until Resend secrets and the Supabase Cron processor are configured, the UI says delivery is not active; after setup, the database records the provider's accepted message ID rather than claiming inbox delivery.
 
 ### E1 — Duplicate idempotency key
 
@@ -86,7 +86,7 @@ Run these in demo mode unless the case says connected mode. Record the commit, U
 - Deliberate boundary: StockBrief never gives buy, sell, or hold directions and never invents missing market facts.
 - Memory: demo browser storage remembers watchlists, runs, lessons, and decisions; connected Supabase records are owner-scoped.
 - Human checkpoint: approval applies only to held explanation wording, not to market facts or trading advice.
-- Limits: public GitHub Pages is a static frontend; Supabase provides auth/database/functions; actual scheduled email delivery still needs a provider adapter; live data can be stale when the provider returns an old quote.
+- Limits: public GitHub Pages is a static frontend; Supabase provides auth/database/functions; scheduled delivery still needs the one-time Resend/Vault/Cron setup in `docs/scheduled-delivery-setup.md`; the close window is weekday/timezone based and does not model exchange holidays; live data can be stale when the provider returns an old quote.
 
 ## Repository map
 
