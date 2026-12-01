@@ -5,9 +5,9 @@
 - System: StockBrief, a watchlist monitoring prototype for busy student investors.
 - Goal: reduce manual market-checking effort while avoiding personalized financial advice, trades, unsupported claims, and duplicate deliveries.
 - Confirmed baseline: repository README, `our_team_agent/agent/workflow-of-tasks.md`, nine task specifications, and Week 11 runtime plans.
-- Implementation baseline: commit `f71ed4d` on `main`; the dashboard and OpenAI synthesis workflow are published.
-- Delivery target: GitHub Pages frontend plus Supabase database and Edge Functions. Pages deployment is not yet configured.
-- Current status: dashboard demo and Group 1 controls verified; Group 2 schema/controller changes reviewed locally; live Supabase/OpenAI/provider integration and deployment remain unverified.
+- Implementation baseline: commit `b7297f6` on `main`; the dashboard, live report workflow, and OpenAI fallback are published.
+- Delivery target: GitHub Pages frontend plus Supabase database and Edge Functions. The Pages workflow publishes `our_team_agent/`; the repository owner must set GitHub Pages to use GitHub Actions once.
+- Current status: dashboard demo, connected anonymous session, live/previous-close report paths, Supabase migration, and Edge Function deployment verified; Pages workflow is committed but its public deployment still needs the one-time Pages source setting.
 - Owners: Manu Buddhala and Zoe Lee.
 
 ## 2. Architecture and repository map
@@ -35,10 +35,10 @@ The browser dashboard collects a symbol-only watchlist and displays a live or pr
 
 | Tool | Intended operation | Status |
 |---|---|---|
-| Supabase Auth/Database | Authenticate users and persist private state under RLS | Schema and function code present; migration/deployment unverified |
-| OpenAI Responses API | Produce structured, policy-constrained briefing language | Adapter present; key and live call unverified |
-| Market data API | Supply fresh price evidence | Provider not selected/connected |
-| Approved context sources | Supply source-backed context | Provider not selected/connected |
+| Supabase Auth/Database | Authenticate users and persist private state under RLS | Migration `003` and connected anonymous save verified |
+| OpenAI Responses API | Produce structured, policy-constrained briefing language | Adapter and live response/fallback verified |
+| Market data API | Supply price and news evidence | Finnhub quote/news retrieval verified; provider freshness can still limit detail |
+| Approved context sources | Supply source-backed context | Finnhub Company News verified |
 | Email provider | Send one validated briefing | Provider not selected/connected |
 
 ## 5. Data and persistence
@@ -47,29 +47,30 @@ Migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` create owne
 
 ## 6. Workflow controls and human review
 
-The controller owns authentication, evidence-only inputs, idempotency, output schema validation, prohibited-advice rejection, held-review packet creation, pause enforcement, reviewer authorization, and trusted lesson/report writes. Unsupported causal explanations stop at human review. The agent does not approve its own exception and cannot authorize trading directions. Group 2 server-side controls are implemented locally but remain unverified in the deployed project.
+The controller owns authentication, evidence-only inputs, idempotency, output schema validation, prohibited-advice rejection, held-review packet creation, pause enforcement, reviewer authorization, and trusted lesson/report writes. Unsupported causal explanations stop at human review. The agent does not approve its own exception and cannot authorize trading directions. Group 2 server-side controls are deployed and verified for the connected prototype.
 
 ## 7. Setup and operation
 
-1. Apply `supabase/migrations/002_stockbrief.sql` to the shared project.
-2. Set `OPENAI_API_KEY` in Supabase Secrets.
-3. Deploy `supabase/functions/run-stockbrief/`.
-4. Use an authenticated caller with synthetic evidence and an idempotency key.
-5. Run the cases in `runtime/test-plan.md` and record observed results.
-6. Configure the frontend publishable key only in an ignored `config.js`; never add a secret key.
+1. Confirm Supabase migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` are applied.
+2. Confirm `OPENAI_API_KEY` and `FINNHUB_API_KEY` are in Supabase Secrets.
+3. Confirm `supabase/functions/run-stockbrief/` is deployed.
+4. Enable Anonymous Sign-Ins or use a confirmed account.
+5. Open the GitHub repository Settings → Pages and set Source to GitHub Actions.
+6. Run the cases in `HANDOFF.md` and `runtime/test-plan.md` and record observed results.
+7. Keep the frontend publishable key only in `config.js`; never add a secret key.
 
 The local demo can be previewed from `our_team_agent/` with a static server. It is not a live agent.
 
 ## 8. Verification limits
 
-The static dashboard was verified locally for initial render, demo run, pause blocking, and review-dialog behavior. Code syntax and whitespace checks passed; Deno type-checking was not available in the local environment. Supabase migration application, Edge Function deployment, OpenAI calls, live source retrieval, RLS isolation, email delivery, and GitHub Pages deployment remain unverified.
+The static dashboard was verified locally and in connected mode for initial render, demo run, anonymous save, live/previous-close reports, pause blocking, download, and review-dialog behavior. Code syntax and whitespace checks passed; Deno type-checking was not available in the local environment. Supabase migration, Edge Function deployment, OpenAI fallback, and live source retrieval were verified. Email delivery and the final GitHub Pages deployment remain pending.
 
 ## 9. System engineer review register
 
 | Priority | Component | Finding and next check | Owner | Release impact |
 |---|---|---|---|---|
-| P0 | Supabase migration/function | Apply migration and deploy function; pass authenticated N1–N3 and E1 tests without cross-user reads. | Manu and Zoe | Blocks live use |
-| P0 | Market/context adapters | Select approved providers, implement freshness/source validation, and pass N2/E2 with representative evidence. | Unassigned | Blocks live use |
+| P0 | Supabase migration/function | Applied migration and deployed function; pass connected N1–N3 and E1 tests without cross-user reads. | Manu and Zoe | Verified for prototype |
+| P0 | Market/context adapters | Finnhub quote/news retrieval and freshness/source labeling are connected; continue monitoring stale-provider responses. | Manu and Zoe | Provider freshness can limit report detail |
 | P0 | Email delivery adapter | Select provider, send the authenticated account’s scheduled report, validate delivery idempotency, and record provider status. | Unassigned | Blocks actual email delivery; schedule records alone are not delivery |
-| P1 | Frontend auth/config | Connect sign-in, publishable key, function URL, and RLS-aware client; verify the Pages base path. | Manu and Zoe | Blocks public deployment |
-| P1 | Handoff/test evidence | Run the Builder Kit test controls and replace pending statuses with observed receipts. | Manu and Zoe | Blocks final submission claim |
+| P1 | Frontend auth/config | Sign-in, anonymous session, publishable key, function URL, and RLS-aware client are connected; verify the Pages base path after enabling Actions source. | Manu and Zoe | Blocks public URL verification |
+| P1 | Handoff/test evidence | Run the documented Builder Kit cases and attach observed receipts or a recording. | Manu and Zoe | Recommended before final submission |

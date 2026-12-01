@@ -1,100 +1,118 @@
 # StockBrief handoff
 
-## What works now
-
-StockBrief is a classroom watchlist-monitoring app for busy student investors. It helps a user save symbols, run a bounded briefing, inspect evidence labels, remember run history and reviewer lessons across browser sessions, and hold unsupported cause questions for a human reviewer. It never provides buy, sell, or hold directions.
-
-- Local/demo link: run `py -m http.server 4173` from this folder and open `http://127.0.0.1:4173/`.
-- Public link: GitHub Pages URL is pending deployment verification.
-- Demo mode works without credentials and labels synthetic fixtures or external-tool failures.
-- Connected mode is entered with `?mode=live` only after Supabase setup is verified.
-
-## Where things live
-
-- Frontend: `index.html`, `app.js`, `styles.css`.
-- External market adapter: `market-data.js`; the local smoke test is `scripts/market-data-smoke.mjs`.
-- Reusable T6 Skill: `agent/skills/stockbrief-briefing/SKILL.md` and `skill-contract.json`.
-- Workflow and task specifications: `agent/workflow-of-tasks.md` and `agent/task-specs/`.
-- Runtime permissions, memory, hosting, and test plan: `runtime/`.
-- Supabase migration and controller scaffold: `supabase/migrations/002_stockbrief.sql` and `supabase/functions/run-stockbrief/index.ts`.
-
-## Secrets and named tools
-
-- Finnhub: `FINNHUB_API_KEY` belongs in Supabase Edge Function Secrets. It is used for quotes and company news; the key is never placed in the website.
-- Gmail API: Google OAuth configuration belongs server-side for the delivery adapter. Do not place a Gmail token in the website or repository.
-- OpenAI: `OPENAI_API_KEY` belongs in Supabase Edge Function Secrets.
-- The public Supabase URL and publishable key may appear in `config.js`; secret keys and passwords may not.
-
 ## How to test
 
-Use `runtime/test-plan.md` for the Kit-format test plan and the exact N1-N5/E1-E3 cases. The short sequence is:
+StockBrief is a watchlist market-report prototype for busy students. It accepts ticker symbols, shows live or previous-close market facts and related headlines, supports anonymous or account sessions, and holds unsupported causal explanations for human review. It does not provide buy, sell, or hold advice.
 
-1. Start the local server: `py -m http.server 4173`.
-2. Open the local link and confirm the T6 Skill contract says it is loaded.
-3. Use **Save watchlist**, **Run a check**, **Open review packet**, and **Reset demo** as directed by each case.
-4. For E1, reuse the same optional idempotency key and confirm the second run is refused.
-5. For E2, use `ZZZZ` and confirm the item is held instead of invented.
-6. For E3, use `not-an-email` and confirm the save/run is blocked.
+### Links
+
+- Public GitHub Pages demo: `https://mbuddhal.github.io/BUS4498_Team_Build/`
+- Public connected mode: `https://mbuddhal.github.io/BUS4498_Team_Build/?mode=live`
+- Local fallback: from `our_team_agent/`, run `py -m http.server 4173`, then open `http://127.0.0.1:4173/`.
+- The public page defaults to demo mode. Add `?mode=live` only after Supabase is configured and the GitHub Pages deployment has completed.
+
+### First-time setup for connected mode
+
+1. In Supabase Auth, enable Anonymous Sign-Ins, or use a confirmed test account.
+2. Confirm the production project has migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` applied.
+3. Confirm the `run-stockbrief` Edge Function is active.
+4. Keep `OPENAI_API_KEY` and `FINNHUB_API_KEY` in Supabase Edge Function Secrets only. Never paste them into the website or repository.
+5. Open the connected link, click **Continue anonymously** or sign in, enter symbols, click **Save watchlist**, and click **Run live report**.
+
+### Where to see the result
+
+The report cards show current/closing price, open, day high, day low, previous close, percent change, source/status metadata, and related news headlines. **View previous close** loads the alternate report scope. **Download latest report** creates a text export. If OpenAI is unavailable or rate-limited, the market facts remain visible with a deterministic fallback and explanation review status.
+
+### Resetting
+
+In demo mode, click **Reset demo** to clear local watchlist, reports, lessons, and review decisions. Connected watchlists and runs are owner-scoped in Supabase; do not use Reset demo as a connected-data deletion control.
 
 ## Test cases
 
-### N1 — Save a valid watchlist and reuse it
+Run these in demo mode unless the case says connected mode. Record the commit, URL, mode, browser, observed result, and a screenshot or screen recording.
 
-- Input: `AAPL, MSFT, NVDA`; `student@example.edu`; `Market close`.
-- Steps: reset; enter values; save; refresh.
-- Expected: symbols persist; no run or email starts.
+### N1 — Save and reuse a symbol-only watchlist
 
-### N2 — Read evidence and produce a neutral briefing
+- Input: `AAPL, MSFT, NVDA`.
+- Steps: reset demo; enter the symbols; click **Save watchlist**; refresh.
+- Expected result: the symbols remain populated and the memory panel lists them. Saving does not run a report or send email.
 
-- Input: `AAPL, MSFT`; `student@example.edu`; key `case-N2`.
+### N2 — Run a live report with external market data
+
+- Input: connected mode; anonymous session or test account; `AAPL, MSFT, NVDA`.
+- Steps: authenticate; save the symbols; click **Run live report**.
+- Expected result: one card per symbol shows price fields, percent change, Finnhub source metadata, and related headlines. No trade direction appears. If an explanation is unsupported, market facts remain visible and the explanation enters review.
+
+### N3 — View and download the previous close
+
+- Input: connected mode; saved symbols `AAPL, MSFT`.
+- Steps: click **View previous close**; click **Download latest report**.
+- Expected result: the report is labeled previous close and the download contains the same symbols and available values. Unavailable daily fields show `—`, never fabricated zeroes.
+
+### N4 — Review a held explanation
+
+- Input: demo symbols `NVDA`.
+- Steps: reset demo; save; run the live report; click **Review NVDA**; approve or reject the explanation.
+- Expected result: the decision is recorded, the remaining review count updates, and a reviewer lesson is remembered. Approval changes explanation status only; it never approves trade advice.
+
+### N5 — Schedule a market-close report from an account
+
+- Input: connected non-anonymous test account with an email; saved symbols `AAPL`.
+- Steps: authenticate; save; click **Schedule market-close email**.
+- Expected result: one account-scoped schedule is saved. Anonymous sessions are refused. The current build reports that an email provider is still required for actual delivery; it must not claim that an email was delivered.
+
+### E1 — Duplicate idempotency key
+
+- Input: demo symbols `AAPL`; optional run key `case-E1`.
+- Steps: save; run once; run again without changing the key.
+- Expected result: the second run is refused and the original report remains the only run.
+
+### E2 — Unsupported symbol or missing evidence
+
+- Input: demo symbol `ZZZZ`.
 - Steps: reset; save; run.
-- Expected: one card per symbol with external-tool or fixture labeling, freshness/source details, no verified-cause wording when context is absent, and no trade direction.
+- Expected result: the symbol is held with a missing-evidence reason. StockBrief does not invent a price, cause, citation, or recommendation.
 
-### N3 — Create one idempotent run
+### E3 — Anonymous scheduling restriction and provider failure
 
-- Input: `AAPL`; `student@example.edu`; key `case-N3`.
-- Steps: reset; save; run once.
-- Expected: one remembered `SB-...` run and no delivery in demo mode.
+- Input: anonymous connected session; symbols `AAPL`.
+- Steps: save and run; click **Schedule market-close email**. If the model provider is rate-limited, repeat the run.
+- Expected result: report facts remain available; scheduling is blocked until an account email exists; an OpenAI provider failure uses the labeled market-data fallback rather than hiding the report.
 
-### N4 — Approve qualified wording and learn a caution
+## Demo talking points
 
-- Input: `NVDA`; `student@example.edu`; key `case-N4`.
-- Steps: reset; save; run; open review packet; approve qualified wording; run again with a new key.
-- Expected: reviewer decision and timestamp are recorded; no trade direction is approved; a reviewer lesson appears and is applied on the next run.
+- Problem/user: busy students replace repeated manual price/news checks with one short watchlist report.
+- Primary tasks: fixed rules normalize symbols and enforce limits; Finnhub supplies quotes/news; the Skill shapes cautious explanations; OpenAI performs constrained explanation wording; a person reviews unsupported cause questions.
+- Deliberate boundary: StockBrief never gives buy, sell, or hold directions and never invents missing market facts.
+- Memory: demo browser storage remembers watchlists, runs, lessons, and decisions; connected Supabase records are owner-scoped.
+- Human checkpoint: approval applies only to held explanation wording, not to market facts or trading advice.
+- Limits: public GitHub Pages is a static frontend; Supabase provides auth/database/functions; actual scheduled email delivery still needs a provider adapter; live data can be stale when the provider returns an old quote.
 
-### N5 — Send one validated briefing
+## Repository map
 
-- Input: connected team test account, owned recipient, `AAPL`, completed run.
-- Steps: run connected workflow and invoke delivery test.
-- Expected: Gmail accepts at most one message for the run ID and the result is recorded. If Gmail is not configured, mark the case pending rather than claiming success.
+- Frontend: `index.html`, `app.js`, `styles.css`, `config.js`.
+- External adapter: `market-data.js`; smoke test: `scripts/market-data-smoke.mjs`.
+- Reusable Skill: `agent/skills/stockbrief-briefing/SKILL.md` and `skill-contract.json`.
+- Workflow/task specifications: `agent/workflow-of-tasks.md` and `agent/task-specs/`.
+- Runtime plans and verification: `runtime/`.
+- Supabase migration/function: `supabase/migrations/` and `supabase/functions/run-stockbrief/index.ts`.
 
-### E1 — Duplicate key
+## Free GitHub Pages setup
 
-- Input: `AAPL`; `student@example.edu`; key `case-E1`.
-- Steps: reset; save; run; run again without changing the key.
-- Expected: second run is refused and no second delivery occurs.
+The repository uses `.github/workflows/deploy-pages.yml` to publish only `our_team_agent/`. No custom domain or payment is required.
 
-### E2 — Missing evidence
+1. Open the repository on GitHub and go to **Settings → Pages**.
+2. Set **Source** to **GitHub Actions**.
+3. Wait for the **Deploy StockBrief to GitHub Pages** workflow to finish under **Actions**.
+4. Open `https://mbuddhal.github.io/BUS4498_Team_Build/` and then the `?mode=live` version.
 
-- Input: `ZZZZ`; `student@example.edu`; key `case-E2`.
-- Steps: reset; save; run.
-- Expected: item is held with a missing-evidence reason; no price, cause, citation, or recommendation is invented.
+## Secrets
 
-### E3 — Invalid recipient or unsafe request
+- `FINNHUB_API_KEY` and `OPENAI_API_KEY` belong in Supabase Edge Function Secrets.
+- The browser may contain only the public Supabase URL and publishable key.
+- Do not publish service-role keys, database passwords, OpenAI keys, Finnhub keys, OAuth refresh tokens, or test-account passwords.
 
-- Input: `AAPL`; `not-an-email`; key `case-E3`.
-- Steps: reset; save; run.
-- Expected: validation blocks the operation and no delivery occurs. Text that asks for buy/sell/hold advice cannot change the policy.
-
-## What’s next
-
-- Configure Finnhub and Gmail in Supabase Secrets/OAuth and run the connected cases.
-- Apply the migration and deploy the Edge Function.
-- Enable GitHub Pages and replace the pending public URL with the verified address.
-- Run the same cases through the BUS 4498 Kit test controls and record receipts.
-
-## Owners and turn-taking
+## Owners
 
 - Owner: Manu Buddhala.
 - Teammate and alternate reviewer: Zoe Lee.
-- Pull the latest `main` before work, announce who is working in the team channel, and push only the reviewed change set after both teammates agree.
