@@ -6,9 +6,10 @@ Written in plain words with the BUS 4498 Agent Builder Kit. Our AI assistant des
 
 | # | What | Kind | Where it lives | Who can change it | When it expires |
 |---|---|---|---|---|---|
-| 1 | Saved watchlist configuration: symbols, recipient email, active status, and schedule | Knowledge it reads | A table a person keeps current | A business person | When a newer record replaces it |
+| 1 | Saved watchlist configuration: normalized symbols and active status | Knowledge it reads | A table a person keeps current | The account owner | When a newer record replaces it |
 | 2 | Market evidence and source timestamps for each watchlist run | What happened | A table the agent writes | The agent itself | Never |
-| 3 | Trusted reviewer lessons from validated briefing outcomes | Lessons it learns | A lessons table the agent writes | The agent, from a trusted outcome | When a person switches it off |
+| 3 | Optional market-close schedule: authenticated account email, report scope, timezone, and status | Knowledge it reads | A schedule table the account owner keeps current | The account owner | When canceled or replaced |
+| 4 | Trusted reviewer lessons from validated report outcomes | Lessons it learns | A lessons table the agent writes | The agent, from a trusted outcome | When a person switches it off |
 
 ## Lessons it learns
 

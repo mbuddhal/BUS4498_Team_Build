@@ -98,11 +98,53 @@ create table if not exists public.lessons (
   user_id uuid not null references auth.users(id) on delete cascade,
   topic text not null,
   lesson text not null,
+  outcome text not null default 'review',
   source_run_id uuid references public.briefing_runs(id) on delete set null,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   switched_off_at timestamptz
 );
+
+alter table public.lessons add column if not exists outcome text not null default 'review';
+
+create unique index if not exists lessons_one_per_outcome
+  on public.lessons(source_run_id, outcome);
+
+create table if not exists public.reviewers (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null,
+  role text not null default 'alternate' check (role in ('owner', 'alternate')),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.agent_settings (
+  key text primary key,
+  label text not null,
+  kind text not null check (kind in ('boolean', 'number', 'text')),
+  value jsonb not null,
+  reason text not null,
+  changed_by uuid references auth.users(id) on delete set null,
+  changed_at timestamptz not null default now()
+);
+
+create table if not exists public.problem_reports (
+  id uuid primary key default gen_random_uuid(),
+  run_id uuid references public.briefing_runs(id) on delete set null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  note text not null check (char_length(note) between 1 and 2000),
+  status text not null default 'open' check (status in ('open', 'reviewed', 'closed')),
+  reviewed_by uuid references auth.users(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+insert into public.agent_settings(key, label, kind, value, reason)
+values
+  ('paused', 'Stop all new StockBrief runs', 'boolean', 'false'::jsonb, 'Safe default: the owner can pause retrieval, model calls, and delivery.'),
+  ('max_symbols', 'Maximum symbols per run', 'number', '20'::jsonb, 'Fixed workflow limit from the permissions plan.'),
+  ('max_investigation_calls', 'Maximum investigation calls per evidence gap', 'number', '5'::jsonb, 'Fixed workflow limit from the permissions plan.')
+on conflict (key) do nothing;
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -125,6 +167,24 @@ alter table public.context_evidence enable row level security;
 alter table public.briefing_runs enable row level security;
 alter table public.review_packets enable row level security;
 alter table public.lessons enable row level security;
+alter table public.reviewers enable row level security;
+alter table public.agent_settings enable row level security;
+alter table public.problem_reports enable row level security;
+
+create or replace function public.is_active_reviewer()
+returns boolean
+language sql
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.reviewers
+    where user_id = auth.uid() and is_active
+  );
+$$;
+
+revoke all on function public.is_active_reviewer() from public;
+grant execute on function public.is_active_reviewer() to authenticated;
 
 drop policy if exists watchlists_owner on public.watchlists;
 create policy watchlists_owner on public.watchlists
@@ -143,9 +203,29 @@ create policy briefing_runs_owner on public.briefing_runs
 for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 drop policy if exists review_packets_owner on public.review_packets;
-create policy review_packets_owner on public.review_packets
-for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists review_packets_access on public.review_packets;
+create policy review_packets_access on public.review_packets
+for all using (auth.uid() = user_id or public.is_active_reviewer())
+with check (auth.uid() = user_id or public.is_active_reviewer());
 
 drop policy if exists lessons_owner on public.lessons;
 create policy lessons_owner on public.lessons
 for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists reviewers_self_or_owner on public.reviewers;
+create policy reviewers_self_or_owner on public.reviewers
+for select using (auth.uid() = user_id or public.is_active_reviewer());
+
+drop policy if exists agent_settings_reviewer on public.agent_settings;
+create policy agent_settings_reviewer on public.agent_settings
+for select using (public.is_active_reviewer());
+
+drop policy if exists problem_reports_owner_or_reviewer on public.problem_reports;
+create policy problem_reports_owner_or_reviewer on public.problem_reports
+for all using (auth.uid() = user_id or public.is_active_reviewer())
+with check (auth.uid() = user_id or public.is_active_reviewer());
+
+revoke all on public.reviewers, public.agent_settings, public.problem_reports from anon;
+grant select on public.reviewers to authenticated;
+grant select on public.agent_settings to authenticated;
+grant select, insert, update on public.problem_reports to authenticated;

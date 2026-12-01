@@ -4,34 +4,35 @@
 
 ### 1.1 Workflow Goal
 
-This workflow supports the StockBrief goal in the completed [team charter](https://github.com/mbuddhal/BUS4498_Team_Build/blob/main/README.md#team-charter). For busy student investors, StockBrief keeps users informed about stocks on their watchlists with minimal daily effort by producing a short, source-backed market update, explaining possible drivers of price movement, and suggesting neutral topics to monitor without providing personalized financial advice or making trades.
+This workflow supports the StockBrief goal in the completed [team charter](https://github.com/mbuddhal/BUS4498_Team_Build/blob/main/README.md#team-charter). StockBrief lets any visitor create a symbol-only watchlist and produce a source-backed live or previous-close market report. It shows price fields and related headlines immediately, while cautious explanations remain subject to the reviewer checkpoint. It does not provide personalized financial advice or make trades.
 
 ### 1.2 Actors, Data, and Boundary
 
-The scheduled workflow uses four main data areas:
+The report workflow uses four main data areas:
 
-1. **Watchlist Configuration Database:** stores the user's stock symbols, recipient email, active status, and market-open or market-close schedule.
-2. **Market Data Sources:** provide current price, comparison price, percentage change, market status, and observation timestamp.
-3. **Market Context Sources:** provide company news, earnings information, official company guidance, sector or index movement, and relevant market events.
-4. **Run and Delivery Log:** records the run ID, timestamps, sources used, missing evidence, retries, review decisions, and email delivery result.
+1. **Watchlist Configuration Database:** stores the user's normalized stock symbols and active status.
+2. **Market Data Sources:** provide current/closing price, open, day high, day low, previous close, percent change, market status, and observation timestamp.
+3. **Market Context Sources:** provide related company-news headlines and source metadata.
+4. **Run and Delivery Log:** records the run ID, report scope, timestamps, sources used, missing evidence, retries, review decisions, and optional schedule/delivery result.
 
-**Prerequisite outside this scheduled workflow:** Before a user can receive a briefing, the user manually enters stock symbols, a recipient email, and a market-open or market-close schedule in StockBrief. StockBrief validates those entries and saves them in its Watchlist Configuration Database. The user entry is a separate L0 setup task and the database write is a separate L1 setup task; neither task runs during every scheduled briefing.
+**Prerequisite outside a report run:** The user enters stock symbols and saves them. Authentication is optional for the demo and anonymous live sessions, but Supabase requires a session for owner-scoped live writes. Email scheduling is an explicit optional action and uses the authenticated account email; it is not part of the watchlist form.
 
-The scheduled workflow begins only after that setup has succeeded. It does not create a watchlist, silently replace symbols, or invent a recipient.
+The report workflow begins after the symbols are saved. It does not silently replace symbols or invent price, headline, recipient, or schedule data.
 
 ### 1.3 Workflow Trigger
 
-One scheduled run starts at the configured market-open or market-close time for one active watchlist record already stored in the Watchlist Configuration Database. The scheduler creates a unique run ID and passes the active watchlist record to T1.
+The primary trigger is a user clicking **Run live report** or **View previous close**. An optional market-close scheduler can later invoke the same report path for an authenticated account. Every run receives a unique idempotency key.
 
 ### 1.4 Completion Conditions
 
-The run completes successfully only when a watchlist-specific email containing the following items is sent to the recipient stored in the watchlist record:
+The report completes successfully when every saved symbol has a report card containing:
 
-- current price changes and observation timestamps;
-- relevant market context and source links;
-- clearly labeled possible explanations for notable movement;
-- neutral monitoring suggestions; and
+- current/closing price, open, day high, day low, previous close, percent change, and observation timestamp;
+- related news headlines and source links when available;
+- clearly labeled possible explanations or a held explanation status; and
 - limitations or unavailable evidence when applicable.
+
+The optional schedule completes only when the schedule row is saved. It must not claim email delivery until a provider returns a usable delivery status.
 
 If the configuration is invalid, evidence cannot be resolved, a qualified explanation is rejected, or delivery fails, the workflow records the outcome and stops without claiming successful completion.
 
@@ -47,7 +48,7 @@ The workflow and automation worksheet use the same nine runtime tasks:
 | T4 | Explain Watchlist Movement | L2 | Compares movement with evidence and writes possible, qualified explanations. |
 | T5 | Generate Monitoring Suggestions | L2 | Produces neutral topics or signals for the user to monitor. |
 | T6 | Compose Watchlist Briefing | L2 | Combines results, citations, timestamps, and limitations into the briefing. |
-| T7 | Send Watchlist Email | L1 | Sends the briefing to the saved recipient and records delivery. |
+| T7 | Schedule or Deliver Report Email | L1 | Saves a market-close schedule for an account and, after an email adapter is connected, records delivery. |
 | T8 | Investigate Missing Market Evidence | L3 | Handles unresolved evidence gaps through bounded, evidence-based investigation. |
 | T9 | Review Unsupported Insight | L0 | Requests a human decision when the system cannot safely qualify an insight. |
 
@@ -57,18 +58,16 @@ L0 is used only for the human decision on the exception path. The normal schedul
 
 #### T1 — Retrieve Active Watchlist Configuration (L1)
 
-T1 reads one record using the scheduled run ID. The record must contain:
+T1 reads one active record using the authenticated user and report request. The record must contain:
 
 - at least one valid stock symbol;
-- a valid recipient email;
-- an active status; and
-- a valid market-open or market-close schedule.
+- an active status.
 
-T1 also checks that the record is not duplicated, expired, or internally inconsistent. If the record is missing, inactive, malformed, or missing a recipient, the workflow goes to **Stop: configuration fix required**. It does not query market sources or send an email.
+T1 also checks that the record is not duplicated, expired, or internally inconsistent. If it is missing, inactive, or malformed, the workflow goes to **Stop: configuration fix required**. It does not query market sources.
 
 #### T2 — Retrieve Market Data (L1)
 
-T2 processes every symbol in the validated watchlist. For each symbol, it requests the current price, comparison price, percentage change, market status, currency when available, and observation timestamp. The run log records the source and whether the result is current enough for the configured run.
+T2 processes every symbol in the validated watchlist. For a live report it requests current/closing price, open, day high, day low, previous close, percent change, market status, and observation timestamp. For a previous-close report it requests the latest completed daily candle and its prior close. The run log records the source and report scope.
 
 If a source is unavailable, returns an invalid value, or produces stale data, T2 records the exact missing field and routes the run to T8 instead of filling the gap with an estimate.
 
@@ -92,19 +91,18 @@ Suggestions describe what information to watch and why it may matter. They do no
 
 #### T6 — Compose Watchlist Briefing (L2)
 
-T6 creates the final message with a consistent section for each symbol:
+T6 creates the final on-screen/downloadable report with a consistent section for each symbol:
 
-1. observed price movement and timestamp;
-2. relevant market context with source links;
-3. possible explanation or an explicit statement that no verified cause was found;
-4. neutral monitoring suggestions; and
-5. evidence limitations or missing-data notes.
+1. current/closing price, open, high, low, previous close, percent change, and timestamp;
+2. related headlines with source links;
+3. possible explanation or an explicit statement that no verified cause was found; and
+4. evidence limitations or missing-data notes.
 
 T6 checks that unsupported causal claims, missing citations, and prohibited trade language are not presented as final content. If the briefing is not complete or within policy, it routes to T9 for human review rather than sending it.
 
 #### T7 — Send Watchlist Email (L1)
 
-T7 sends the completed briefing only to the recipient stored in the validated watchlist record. It records the send time, run ID, recipient, message status, and provider response. A successful API call is not treated as delivery confirmation unless the provider returns a usable delivery status.
+T7 saves an account-scoped market-close schedule using the authenticated account email. If an email adapter is connected, it sends the selected report and records the provider response. A successful API call is not treated as delivery confirmation unless the provider returns a usable delivery status.
 
 If delivery fails or the result is unknown, the workflow goes to **Stop: delivery failure recorded**. It does not silently report success or send to an unverified address.
 

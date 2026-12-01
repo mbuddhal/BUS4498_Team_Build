@@ -1,6 +1,6 @@
 # StockBrief
 
-StockBrief is a BUS 4498 classroom prototype for busy student investors. It monitors a saved stock watchlist, reports observed movement with source metadata, suggests neutral monitoring topics, and holds unsupported explanations for human review. It does not provide personalized financial advice or make trades.
+StockBrief is a BUS 4498 classroom prototype for people who want a fast, readable market report for a personal watchlist. A visitor can sign in, create an account, or continue anonymously; save ticker symbols; run a live or previous-close report; and download the most recent report. Each symbol shows current/closing price, open, day high, day low, previous close, percent change, and related news headlines. It does not provide personalized financial advice or make trades.
 
 ## Run the demo
 
@@ -28,7 +28,7 @@ The recurring T6 composition task is documented in `agent/skills/stockbrief-brie
 
 The default `config.js` mode is demo. Use `?mode=live` only after applying `supabase/migrations/002_stockbrief.sql`, deploying the Edge Function, creating a Supabase test user, and provisioning Secrets. The publishable Supabase key may be used by the browser; `OPENAI_API_KEY` and provider keys belong only in Supabase Edge Function Secrets.
 
-The current Edge Function receives evidence and performs constrained synthesis. Market-context retrieval, scheduled execution, email delivery, and public Pages deployment remain separate connected steps and must be verified before calling the system live.
+The current Edge Function retrieves Finnhub quote/candle/news evidence, performs constrained synthesis, persists runs, and keeps unsupported causal explanations in a reviewer queue without hiding the market facts. Migration `003_market_report_workflow.sql` makes the watchlist symbol-only and adds an account-scoped market-close schedule. Anonymous users can run and download reports; scheduling requires a non-anonymous account with an email. The schedule record is implemented, but actual email delivery still requires a connected provider (for example Resend or Gmail) and must not be presented as delivered until that provider is wired and verified.
 
 ## Documentation
 

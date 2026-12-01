@@ -40,7 +40,7 @@ Written in plain words with the BUS 4498 Agent Builder Kit. Our AI assistant bui
 |---|---|---|
 | 1 | Provide buy, sell, or hold recommendations, target prices, or personalized trade directions. | Deterministic prohibited-language check on the model draft and final briefing; held output cannot reach delivery. |
 | 2 | Invent, estimate, or silently substitute missing, stale, or mismatched evidence. | Evidence schema requires source, timestamp, symbol, and freshness; controller routes failures to T8/T9. |
-| 3 | Send to an unvalidated recipient. | Email validation in the controller plus the `watchlists.recipient_email` constraint and owner-scoped row-level security. |
+| 3 | Send to an unvalidated or unauthenticated recipient. | Scheduling is available only to a non-anonymous authenticated account; the email is taken from the Supabase user record and stored in the owner-scoped `report_schedules` table. |
 | 4 | Retry indefinitely or exceed investigation limits. | Named timeout, retry, and call-budget constants in the controller; exhausted gaps stop or hold. |
 | 5 | Duplicate a run, approval, or delivery. | Database uniqueness constraints on run idempotency and review outcomes, plus delivery-status checks. |
 

@@ -9,7 +9,7 @@
 
 ## 1. Task Description
 
-T1 reads the active watchlist configuration selected by the scheduler and validates it before any market-source calls occur. The task produces one usable configuration containing the symbols to process, the recipient address, the active status, and the configured market-open or market-close schedule. It must not create a watchlist, replace symbols, or invent a recipient.
+T1 reads the active watchlist configuration selected by the user or scheduler and validates it before any market-source calls occur. The task produces one usable configuration containing the symbols to process and active status. It must not create a watchlist, replace symbols, or invent a recipient or schedule.
 
 ## 2. Inputs
 
@@ -22,7 +22,7 @@ T1 reads the active watchlist configuration selected by the scheduler and valida
 ### Input 2
 
 - **Input name:** Stored watchlist configuration
-- **Contents and format:** Structured database record containing one or more stock symbols, recipient email, active status, schedule, and record timestamps.
+- **Contents and format:** Structured database record containing one or more stock symbols, active status, and record timestamps. Optional delivery schedules are stored separately.
 - **Source:** Watchlist Configuration Database.
 
 - **If a required input is missing or invalid:** Record the run ID and exact missing or invalid field in the Run and Delivery Log, mark the run as configuration-invalid, and stop before T2. The user must correct the saved configuration before a later scheduled run.
@@ -32,9 +32,9 @@ T1 reads the active watchlist configuration selected by the scheduler and valida
 ### Output 1
 
 - **Output name:** Validated watchlist record
-- **Contents and format:** Structured record containing normalized valid symbols, a validated recipient email, active status, schedule, configuration ID, and validation timestamp.
+- **Contents and format:** Structured record containing normalized valid symbols, active status, configuration ID, and validation timestamp.
 - **Next task or recipient:** T2 — Retrieve Market Data.
-- **Complete when:** At least one symbol, a valid recipient, active status, and a valid market-open or market-close schedule are present and internally consistent.
+- **Complete when:** At least one symbol and active status are present and internally consistent.
 
 ### Output 2
 
@@ -63,7 +63,7 @@ T1 reads the active watchlist configuration selected by the scheduler and valida
 - **Tool name:** validate_watchlist_configuration
 - **Input:** Stored watchlist configuration
 - **Output:** Validated watchlist record or configuration exception record
-- **Implementation Route:** Deterministic validation function for required fields, symbol format, email format, active status, schedule, duplicate symbols, and timestamps.
+- **Implementation Route:** Deterministic validation function for required fields, symbol format, active status, duplicate symbols, and timestamps. Account email and market-close scheduling are validated by the separate scheduling action.
 - **Integration approach:** Direct function call within the workflow.
 - **Role in this task:** Normalizes symbols and checks that the record is complete and internally consistent; it never silently repairs missing user choices.
 - **Task timeout:** 5 seconds.

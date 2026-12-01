@@ -42,7 +42,7 @@ Use `runtime/test-plan.md` for the Kit-format test plan and the exact N1-N5/E1-E
 
 - Input: `AAPL, MSFT, NVDA`; `student@example.edu`; `Market close`.
 - Steps: reset; enter values; save; refresh.
-- Expected: symbols and schedule persist; no run or email starts.
+- Expected: symbols persist; no run or email starts.
 
 ### N2 — Read evidence and produce a neutral briefing
 

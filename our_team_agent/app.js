@@ -1,21 +1,13 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'stockbrief.demo.v2';
+  const STORAGE_KEY = 'stockbrief.market-reports.v1';
   const DEMO_FIXTURES = {
-    AAPL: { company: 'Apple Inc.', change: '+1.84%', direction: 'up', copy: 'Price moved higher during the observation window. No verified cause was found in the supplied context.', source: 'Synthetic classroom fixture', held: false },
-    MSFT: { company: 'Microsoft Corp.', change: '+0.62%', direction: 'up', copy: 'Price was modestly higher. No source-backed event was attached to this classroom observation.', source: 'Synthetic classroom fixture', held: false },
-    NVDA: { company: 'NVIDIA Corp.', change: '-1.21%', direction: 'down', copy: 'Price moved lower. The cause question is held for human review rather than guessed.', source: 'Synthetic classroom fixture · no causal source', held: true },
+    AAPL: { company: 'Apple Inc.', price: 278.61, open_price: 276.42, high_price: 280.11, low_price: 275.88, comparison_price: 276.08, percent_change: 0.92, market_status: 'demo_live', copy: 'Price is higher than the previous close. No verified cause was found in the supplied context.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Apple fixture: product and services coverage', url: 'https://finnhub.io/' }] },
+    MSFT: { company: 'Microsoft Corp.', price: 492.18, open_price: 490.02, high_price: 494.27, low_price: 488.91, comparison_price: 489.77, percent_change: 0.49, market_status: 'demo_live', copy: 'Price is modestly higher than the previous close. News context is informational only.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Microsoft fixture: business and cloud coverage', url: 'https://finnhub.io/' }] },
+    NVDA: { company: 'NVIDIA Corp.', price: 183.42, open_price: 186.10, high_price: 187.33, low_price: 181.25, comparison_price: 185.64, percent_change: -1.20, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
   };
-  const DEFAULT_STATE = {
-    watchlist: { symbols: ['AAPL', 'MSFT', 'NVDA'], recipient: 'student@example.edu', schedule: 'close' },
-    paused: false,
-    runs: [],
-    reviews: [],
-    lessons: [],
-    reports: [],
-  };
-
+  const DEFAULT_STATE = { watchlist: { symbols: [] }, paused: false, runs: [], lessons: [], reports: [] };
   const config = window.STOCKBRIEF_CONFIG || { mode: 'demo' };
   const params = new URLSearchParams(window.location.search);
   const liveMode = params.get('mode') === 'live' || config.mode === 'live';
@@ -24,287 +16,259 @@
     : null;
   const $ = (selector) => document.querySelector(selector);
   const symbolsInput = $('#symbols');
-  const recipientInput = $('#recipient');
-  const scheduleInput = $('#schedule');
   const runKeyInput = $('#run-key');
-  const runStatus = $('#run-status');
   const briefingList = $('#briefing-list');
   const reviewCallout = $('#review-callout');
   const pauseButton = $('#pause-button');
   const runButton = $('#run-button');
+  const previousButton = $('#previous-button');
+  const downloadButton = $('#download-button');
+  const scheduleButton = $('#schedule-button');
   const reviewDialog = $('#review-dialog');
+  const reviewButton = $('#review-button');
   const authForm = $('#auth-form');
   const authMessage = $('#auth-message');
+  const watchlistMessage = $('#watchlist-message');
   const authState = $('#auth-state');
   const signoutButton = $('#signout-button');
+  const createAccountButton = $('#create-account-button');
+  const anonymousButton = $('#anonymous-button');
   const resetButton = $('#reset-button');
   let state = loadState();
   let currentUser = null;
   let skillContract = null;
+  let selectedReviewSymbol = null;
 
   function cloneDefaultState() { return JSON.parse(JSON.stringify(DEFAULT_STATE)); }
-
   function loadState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-      return saved ? { ...cloneDefaultState(), ...saved } : cloneDefaultState();
+      return saved ? { ...cloneDefaultState(), ...saved, watchlist: { ...cloneDefaultState().watchlist, ...(saved.watchlist || {}) } } : cloneDefaultState();
     } catch { return cloneDefaultState(); }
   }
-
   function persistState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-
-  function setText(selector, value) {
-    const node = $(selector);
-    if (node) node.textContent = String(value);
-  }
-
+  function setText(selector, value) { const node = $(selector); if (node) node.textContent = String(value); }
+  function setRunStatus(message) { setText('#run-status', message); setText('#watchlist-message', message); }
   function normalizedSymbols() { return symbolsInput.value.split(',').map((value) => value.trim().toUpperCase()).filter(Boolean).slice(0, 20); }
-
-  function isEmail(value) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); }
-
-  function formatDate(value) { return new Date(value).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
-
-  function makeNode(tag, className, value) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (value !== undefined) node.textContent = value;
-    return node;
-  }
+  function formatDate(value) { return value ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Unavailable'; }
+  function formatMoney(value) { if (value === null || value === undefined || value === '') return '—'; const numeric = Number(value); return Number.isFinite(numeric) ? `$${numeric.toFixed(2)}` : '—'; }
+  function formatPercent(value) { return Number.isFinite(Number(value)) ? `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(2)}%` : '—'; }
+  function makeNode(tag, className, value) { const node = document.createElement(tag); if (className) node.className = className; if (value !== undefined) node.textContent = value; return node; }
+  function isAnonymous() { return Boolean(currentUser?.is_anonymous); }
+  function hasSavedSymbols() { return Array.isArray(state.watchlist.symbols) && state.watchlist.symbols.length > 0; }
+  function formMatchesSaved() { return JSON.stringify(normalizedSymbols()) === JSON.stringify(state.watchlist.symbols || []); }
 
   function renderRows(cards = []) {
     briefingList.replaceChildren();
-    if (!cards.length) { briefingList.append(makeNode('p', 'muted', 'Add at least one symbol to begin.')); return; }
+    if (!cards.length) { briefingList.append(makeNode('p', 'muted', 'Save a watchlist, then run a report.')); return; }
     cards.forEach((card) => {
       const row = makeNode('article', 'briefing-row');
+      const head = makeNode('div', 'briefing-head');
       const identity = makeNode('div');
       identity.append(makeNode('div', 'symbol', card.symbol));
-      identity.append(makeNode('div', 'company', card.company || (card.reviewState ? 'Reviewer decision recorded' : 'Watchlist symbol')));
-      const details = makeNode('div');
-      details.append(makeNode('div', 'briefing-copy', card.copy || card.explanation || 'No explanation returned.'));
-      const source = card.source_url ? `${card.source_name || 'External source'} · ${formatDate(card.observed_at)}` : (card.source || 'No verified source');
-      details.append(makeNode('div', 'source-link', source));
-      const status = card.reviewState === 'approved' ? 'Approved' : card.held ? 'Review' : (card.percent_change !== undefined ? `${card.percent_change >= 0 ? '+' : ''}${card.percent_change}%` : (card.change || 'Ready'));
-      const move = makeNode('div', `move ${card.direction === 'down' || card.held ? 'down' : ''}`, status);
-      row.append(identity, details, move);
+      identity.append(makeNode('div', 'company', card.company || 'Market observation'));
+      const status = card.reviewState === 'approved' ? 'Approved' : card.reviewState === 'rejected' ? 'Rejected' : card.held ? 'Review' : 'Ready';
+      const move = makeNode('div', `move ${Number(card.percent_change) < 0 ? 'down' : ''}`, status);
+      head.append(identity, move);
+      const stats = makeNode('div', 'market-stats');
+      [['Current / close', card.price], ['Open', card.open_price], ['Day high', card.high_price], ['Day low', card.low_price], ['Previous close', card.comparison_price], ['Change', formatPercent(card.percent_change)]].forEach(([label, value]) => {
+        const item = makeNode('div', 'stat');
+        item.append(makeNode('span', '', label), makeNode('strong', '', typeof value === 'string' && value.endsWith('%') ? value : formatMoney(value)));
+        stats.append(item);
+      });
+      const details = makeNode('div', 'briefing-copy', card.copy || 'No explanation returned.');
+      const meta = makeNode('div', 'source-link', `${card.reportScope === 'previous_close' ? 'Previous close' : 'Live session'} · ${card.market_status || 'market data'} · ${formatDate(card.observed_at)} · ${card.source || card.source_name || 'Source unavailable'}`);
+      row.append(head, stats, details, meta);
+      if (card.headlines?.length) {
+        const news = makeNode('div', 'news-block');
+        news.append(makeNode('strong', '', 'Related headlines'));
+        const list = makeNode('ul', 'news-list');
+        card.headlines.slice(0, 5).forEach((item) => {
+          const li = makeNode('li');
+          const link = makeNode('a', 'news-link', item.headline || item.claim || 'Open source article');
+          link.href = item.url || item.source_url || '#'; link.target = '_blank'; link.rel = 'noreferrer';
+          li.append(link); list.append(li);
+        });
+        news.append(list); row.append(news);
+      } else row.append(makeNode('div', 'news-empty', 'No related headlines were returned for this report window.'));
       briefingList.append(row);
     });
-    setText('#sources-value', `${currentRunModeLabel()} · ${cards.length} symbol${cards.length === 1 ? '' : 's'}`);
-  }
-
-  function currentRunModeLabel() {
     const latest = state.runs.at(-1);
-    if (latest?.evidenceMode === 'external') return 'External market tool';
-    if (latest?.evidenceMode === 'partial_external') return 'External tool + fixture fallback';
-    return 'Synthetic classroom fixtures';
+    setText('#sources-value', `${latest?.evidenceMode === 'connected' ? 'Finnhub market data' : 'Labeled demo data'} · ${cards.length} symbol${cards.length === 1 ? '' : 's'}`);
   }
 
   function renderMemory() {
     const activeLessons = state.lessons.filter((lesson) => lesson.active !== false);
-    setText('#watchlist-memory', `Saved watchlist: ${state.watchlist.symbols.join(', ') || 'none'} · ${state.watchlist.schedule} schedule`);
-    setText('#lesson-memory', activeLessons.length ? `Active reviewer lessons: ${activeLessons.length}` : 'No reviewer lessons yet; the first held item can teach a caution.');
-    setText('#run-memory', `Runs remembered across sessions: ${state.runs.length}`);
-    setText('#memory-status', activeLessons.length ? `${activeLessons.length} active lesson${activeLessons.length === 1 ? '' : 's'} will be checked on the next run.` : 'No active lessons yet.');
+    setText('#watchlist-memory', `Saved symbols: ${state.watchlist.symbols.join(', ') || 'none'}`);
+    setText('#lesson-memory', activeLessons.length ? `Active reviewer lessons: ${activeLessons.length}` : 'No reviewer lessons yet.');
+    setText('#run-memory', `Reports remembered across sessions: ${state.runs.length}`);
+    setText('#memory-status', activeLessons.length ? `${activeLessons.length} caution${activeLessons.length === 1 ? '' : 's'} will be checked on the next run.` : 'No active lessons yet.');
   }
 
   function renderReviewCallout() {
     const latest = state.runs.at(-1);
-    const packet = latest?.reviewPacket;
-    if (!packet || packet.decision) { reviewCallout.hidden = true; return; }
+    const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
+    const pending = packets.filter((packet) => !packet.decision);
+    if (!pending.length) { reviewCallout.hidden = true; selectedReviewSymbol = null; return; }
+    const packet = pending.find((item) => item.symbol === selectedReviewSymbol) || pending[0];
+    selectedReviewSymbol = packet.symbol;
     reviewCallout.hidden = false;
     setText('#review-symbol', packet.symbol);
     setText('#review-reason', packet.reason);
+    reviewButton.textContent = pending.length > 1 ? `Review ${packet.symbol} · ${pending.length} remaining` : `Review ${packet.symbol}`;
   }
 
   function renderState() {
     symbolsInput.value = state.watchlist.symbols.join(', ');
-    recipientInput.value = state.watchlist.recipient;
-    scheduleInput.value = state.watchlist.schedule;
     pauseButton.setAttribute('aria-pressed', String(state.paused));
-    pauseButton.textContent = state.paused ? 'Resume runs' : 'Pause runs';
+    pauseButton.textContent = state.paused ? 'Resume reports' : 'Pause reports';
     const latest = state.runs.at(-1);
-    if (latest) {
-      setText('#run-time', formatDate(latest.createdAt));
-      setText('#dialog-run-id', latest.runId);
-      renderRows(latest.cards);
-      setText('#run-status', latest.statusMessage);
-    } else renderRows([]);
-    renderReviewCallout();
-    renderMemory();
+    if (latest) { setText('#run-time', formatDate(latest.createdAt)); renderRows(latest.cards); setText('#run-status', latest.statusMessage); }
+    else { setText('#run-time', 'No report yet'); renderRows([]); }
+    renderReviewCallout(); renderMemory();
   }
 
   async function loadSkillContract() {
     if (skillContract) return skillContract;
-    try {
-      const response = await fetch('./agent/skills/stockbrief-briefing/skill-contract.json', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`skill_${response.status}`);
-      skillContract = await response.json();
-      setText('#skill-status', `Loaded ${skillContract.name} v${skillContract.version} for every T6 run.`);
-      return skillContract;
-    } catch {
-      setText('#skill-status', 'Skill contract unavailable. Use the local server or deployed link before running.');
-      return null;
-    }
+    try { const response = await fetch('./agent/skills/stockbrief-briefing/skill-contract.json', { cache: 'no-store' }); if (!response.ok) throw new Error(); skillContract = await response.json(); setText('#skill-status', `Loaded ${skillContract.name} v${skillContract.version}.`); return skillContract; }
+    catch { setText('#skill-status', 'Skill contract unavailable. Use the local server before running.'); return null; }
   }
 
-  function createDemoCards(symbols, externalResult) {
-    const quotes = new Map((externalResult?.quotes || []).map((quote) => [quote.symbol, quote]));
+  function fixtureCards(symbols, scope) {
     return symbols.map((symbol) => {
-      const quote = quotes.get(symbol);
-      if (quote) return { symbol, company: 'External market observation', percent_change: quote.percent_change, copy: `Observed ${quote.percent_change >= 0 ? 'higher' : 'lower'} over the available comparison window. No verified cause was found in the supplied context.`, source_name: quote.source_name, source_url: quote.source_url, observed_at: quote.observed_at, held: false, limitations: ['Context retrieval is not connected in demo mode.'] };
       const fixture = DEMO_FIXTURES[symbol];
-      return fixture ? { symbol, ...fixture } : { symbol, company: 'Unresolved symbol', change: 'Held', copy: 'No market fixture or verified external observation is available. StockBrief holds the item instead of inventing data.', source: 'No verified source · held for review', held: true };
+      if (fixture) return { symbol, ...fixture, reportScope: scope, observed_at: new Date().toISOString() };
+      return { symbol, company: 'Unresolved symbol', copy: 'No labeled demo record is available for this symbol.', source: 'No verified source · review required', held: true, reportScope: scope, headlines: [] };
     });
   }
 
-  async function runLiveCheck(symbols, idempotencyKey) {
-    if (!client || !currentUser) throw new Error('Sign in before running a live check.');
-    const { data, error } = await client.functions.invoke('run-stockbrief', { body: { symbols, recipient_email: recipientInput.value.trim(), idempotency_key: idempotencyKey, market_evidence: [], context_evidence: [] } });
+  function cardsFromResult(result, symbols, scope) {
+    const briefing = Array.isArray(result.briefing) ? result.briefing : result.briefing?.briefing || result.output?.briefing || [];
+    const markets = new Map((result.market_evidence || []).map((item) => [item.symbol, item]));
+    const contexts = new Map();
+    (result.context_evidence || []).forEach((item) => { if (!contexts.has(item.symbol)) contexts.set(item.symbol, []); contexts.get(item.symbol).push(item); });
+    const packets = new Map((result.review_packets || []).map((item) => [item.symbol, item]));
+    return symbols.map((symbol) => {
+      const market = markets.get(symbol) || {};
+      const item = briefing.find((entry) => entry.symbol === symbol) || {};
+      return { symbol, company: market.company || 'Market observation', price: market.price, open_price: market.open_price, high_price: market.high_price, low_price: market.low_price, comparison_price: market.comparison_price, close_price: market.close_price, percent_change: market.percent_change, market_status: market.market_status, observed_at: market.observed_at, source: market.source_name || 'Finnhub Stock API', reportScope: scope, copy: item.explanation || 'No explanation returned.', held: item.support_status === 'held_for_review', headlines: contexts.get(symbol) || [], packet_id: packets.get(symbol)?.id || null };
+    });
+  }
+
+  async function runLiveReport(symbols, idempotencyKey, scope) {
+    if (!client || !currentUser) throw new Error('Sign in or continue anonymously before running a live report.');
+    const { data, error } = await client.functions.invoke('run-stockbrief', { body: { symbols, report_scope: scope, idempotency_key: idempotencyKey, market_evidence: [], context_evidence: [] } });
     if (error) throw error;
     return { ...data, evidenceMode: 'connected' };
   }
 
-  async function runCheck() {
-    if (state.paused) { setText('#run-status', 'Runs are paused by the owner. Resume before starting a new check.'); return; }
-    const symbols = normalizedSymbols();
-    const recipient = recipientInput.value.trim();
+  async function runReport(scope) {
+    if (state.paused) { setRunStatus('Reports are paused by the owner.'); return; }
+    if (!formMatchesSaved()) { watchlistMessage.textContent = 'Save the updated symbols before running a report.'; return; }
+    if (!hasSavedSymbols()) { watchlistMessage.textContent = 'Save at least one ticker first.'; return; }
+    const symbols = state.watchlist.symbols.slice();
     const idempotencyKey = runKeyInput.value.trim() || `SB-${crypto.randomUUID()}`;
-    if (!symbols.length) { setText('#run-status', 'Enter at least one stock symbol.'); return; }
-    if (!isEmail(recipient)) { setText('#run-status', 'Enter a valid briefing recipient before running.'); return; }
-    if (state.runs.some((run) => run.idempotencyKey === idempotencyKey)) {
-      const prior = state.runs.find((run) => run.idempotencyKey === idempotencyKey);
-      setText('#run-status', `Duplicate run refused. Existing run ${prior.runId} remains the only result for this key.`);
-      renderRows(prior.cards);
-      return;
-    }
+    if (state.runs.some((run) => run.idempotencyKey === idempotencyKey)) { setRunStatus('That report key already exists. Clear it or use a new key.'); return; }
     if (!await loadSkillContract()) return;
-    const memoryApplied = state.lessons.filter((lesson) => lesson.active !== false).slice(-10).reverse();
-    setText('#run-status', liveMode && client ? 'Calling the authenticated workflow…' : 'Checking the external market-data tool, then applying the briefing skill…');
-    runButton.disabled = true;
+    setText('#run-status', liveMode && client ? `Loading ${scope === 'previous_close' ? 'previous-close' : 'live'} market data…` : 'Loading labeled market report fixtures…');
+    runButton.disabled = true; previousButton.disabled = true;
     try {
       let result;
-      if (liveMode && client) result = await runLiveCheck(symbols, idempotencyKey);
-      else {
-        const external = await window.StockBriefMarketTool.fetchQuotes(symbols);
-        const cards = createDemoCards(symbols, external);
-        result = { status: cards.some((card) => card.held) ? 'held_for_review' : 'completed', evidenceMode: external.mode, cards, toolFailures: external.failures, checkedAt: external.checked_at };
-      }
-      const runId = `SB-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${String(state.runs.length + 1).padStart(3, '0')}`;
-      const cards = result.cards || (result.briefing || []).map((item) => ({ symbol: item.symbol, copy: item.explanation || item.movement, source: item.citations?.join(' · ') || 'No verified source citation', held: item.support_status === 'held_for_review' }));
-      const heldCard = cards.find((card) => card.held);
-      state.watchlist = { symbols, recipient, schedule: scheduleInput.value };
-      const evidenceMode = result.evidenceMode || 'connected';
-      const fallbackNote = evidenceMode === 'unavailable' ? ' The external tool was attempted; labeled fixtures were used because the browser could not reach it.' : '';
-      state.runs.push({ runId, idempotencyKey, createdAt: new Date().toISOString(), status: heldCard ? 'held_for_review' : (result.status || 'completed'), evidenceMode, toolFailures: result.toolFailures || [], cards, memoryApplied: memoryApplied.map((lesson) => lesson.lesson), checkedControls: ['skill_contract', 'freshness/source labels', 'duplicate key', 'non-advice wording', 'human review gate'], reviewPacket: heldCard ? { symbol: heldCard.symbol, reason: 'The available evidence does not support a verified causal explanation.', decision: null } : null, statusMessage: heldCard ? `Run ${runId} completed with a held item. The cause question must be reviewed by a person.${fallbackNote}` : `Run ${runId} completed. Evidence mode: ${evidenceMode}. No trading direction was produced.${fallbackNote}` });
-      persistState();
-      runKeyInput.value = idempotencyKey;
-      renderState();
-    } catch (error) { setText('#run-status', `Run failed safely: ${error.message || 'check the configured workflow.'}`); }
-    finally { runButton.disabled = false; }
+      if (liveMode && client) result = await runLiveReport(symbols, idempotencyKey, scope);
+      else result = { status: 'completed', evidenceMode: 'demo', cards: fixtureCards(symbols, scope) };
+      const cards = result.cards || cardsFromResult(result, symbols, scope);
+      const packets = result.review_packets?.length ? result.review_packets.map((packet) => ({ packetId: packet.id || null, symbol: packet.symbol, reason: 'The available evidence does not support a verified causal explanation.', decision: packet.decision || null })) : cards.filter((card) => card.held).map((card) => ({ packetId: card.packet_id || null, symbol: card.symbol, reason: 'The available evidence does not support a verified causal explanation.', decision: null }));
+      const runId = result.run_id || `SB-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${String(state.runs.length + 1).padStart(3, '0')}`;
+      state.runs.push({ runId, idempotencyKey, createdAt: new Date().toISOString(), reportScope: scope, status: packets.length ? 'held_for_review' : (result.status || 'completed'), evidenceMode: result.evidenceMode || 'demo', cards, reviewPackets: packets, reviewPacket: packets[0] || null, statusMessage: packets.length ? `${scope === 'previous_close' ? 'Previous-close' : 'Live'} report loaded with ${packets.length} explanation review item${packets.length === 1 ? '' : 's'}. Market facts are available now.` : `${scope === 'previous_close' ? 'Previous-close' : 'Live'} report loaded for ${symbols.length} symbol${symbols.length === 1 ? '' : 's'}.` });
+      state.watchlist = { symbols };
+      persistState(); runKeyInput.value = ''; renderState();
+    } catch (error) { setRunStatus(`Report failed safely: ${error.message || 'check Supabase and provider settings.'}`); }
+    finally { runButton.disabled = false; previousButton.disabled = false; }
   }
 
-  function saveWatchlist(event) {
+  async function saveWatchlist(event) {
     event.preventDefault();
     const symbols = normalizedSymbols();
-    const recipient = recipientInput.value.trim();
-    if (!symbols.length) { setText('#run-status', 'Enter at least one symbol before saving.'); return; }
-    if (!isEmail(recipient)) { setText('#run-status', 'Watchlist not saved: enter a valid recipient email.'); return; }
-    state.watchlist = { symbols, recipient, schedule: scheduleInput.value };
-    persistState();
-    renderMemory();
-    setText('#run-status', 'Watchlist saved. It will be reused after the next session starts.');
+    watchlistMessage.textContent = '';
+    if (!symbols.length) { watchlistMessage.textContent = 'Enter at least one ticker before saving.'; return; }
+    if (liveMode && client) {
+      if (!currentUser) { watchlistMessage.textContent = 'Sign in or continue anonymously before saving a live watchlist.'; return; }
+      const payload = { user_id: currentUser.id, symbols, is_active: true, updated_at: new Date().toISOString() };
+      const { data: existing, error: findError } = await client.from('watchlists').select('id').eq('user_id', currentUser.id).eq('is_active', true).maybeSingle();
+      if (findError) { watchlistMessage.textContent = `Watchlist lookup failed: ${findError.message}`; return; }
+      const request = existing?.id ? client.from('watchlists').update(payload).eq('id', existing.id) : client.from('watchlists').insert(payload);
+      const { error } = await request;
+      if (error) { watchlistMessage.textContent = `Watchlist save failed: ${error.message}`; return; }
+    }
+    state.watchlist = { symbols }; persistState(); renderMemory(); watchlistMessage.textContent = `Saved ${symbols.length} ticker${symbols.length === 1 ? '' : 's'}.`;
   }
 
   function openReview() {
-    const latest = state.runs.at(-1);
-    if (!latest?.reviewPacket || latest.reviewPacket.decision) return;
-    setText('#dialog-run-id', latest.runId);
-    setText('#dialog-review-symbol', latest.reviewPacket.symbol);
-    setText('#dialog-review-reason', latest.reviewPacket.reason);
-    if (typeof reviewDialog.showModal === 'function') reviewDialog.showModal();
+    const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
+    const packet = packets.find((item) => item.symbol === selectedReviewSymbol && !item.decision) || packets.find((item) => !item.decision); if (!packet) return;
+    selectedReviewSymbol = packet.symbol; setText('#dialog-run-id', latest.runId); setText('#dialog-review-symbol', packet.symbol); setText('#dialog-review-reason', packet.reason); if (typeof reviewDialog.showModal === 'function') reviewDialog.showModal();
   }
 
-  function decideReview(decision) {
-    const latest = state.runs.at(-1);
-    if (!latest?.reviewPacket || latest.reviewPacket.decision) return;
-    latest.reviewPacket.decision = decision;
-    latest.reviewPacket.decidedAt = new Date().toISOString();
-    latest.reviewPacket.decidedBy = currentUser?.email || 'demo reviewer';
-    const card = latest.cards.find((item) => item.symbol === latest.reviewPacket.symbol);
-    if (decision === 'approved' && card) {
-      card.held = false;
-      card.reviewState = 'approved';
-      latest.status = 'completed';
-      latest.statusMessage = `Reviewer approved qualified wording for ${card.symbol}. No trade direction was approved.`;
-      state.lessons.push({ lesson: 'When evidence lacks a causal source, state no verified cause and keep monitoring neutral.', active: true, learnedFrom: latest.runId, outcome: 'approved_qualified_wording', createdAt: new Date().toISOString() });
-    } else {
-      latest.status = 'evidence_stop';
-      latest.statusMessage = 'Reviewer rejected the unsupported insight. No briefing containing that claim was sent.';
-      state.lessons.push({ lesson: 'Keep unsupported causal explanations held for human review.', active: true, learnedFrom: latest.runId, outcome: 'rejected_unsupported_insight', createdAt: new Date().toISOString() });
-    }
-    persistState();
-    renderState();
-    reviewDialog.close();
+  async function decideReview(decision) {
+    const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []); const packet = packets.find((item) => item.symbol === selectedReviewSymbol && !item.decision) || packets.find((item) => !item.decision); if (!packet) return;
+    if (client && currentUser && packet.packetId) { const { error } = await client.functions.invoke('run-stockbrief', { body: { action: 'review_decision', packet_id: packet.packetId, decision } }); if (error) { setText('#run-status', `Review decision failed: ${error.message}`); return; } }
+    packet.decision = decision; packet.decidedAt = new Date().toISOString(); packet.decidedBy = currentUser?.email || 'demo reviewer';
+    const card = latest.cards.find((item) => item.symbol === packet.symbol); if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; } else if (card) card.reviewState = 'rejected';
+    const remaining = packets.filter((item) => !item.decision).length; latest.status = remaining ? 'held_for_review' : 'completed'; latest.statusMessage = remaining ? `${packet.symbol} marked ${decision}. ${remaining} explanation review item${remaining === 1 ? '' : 's'} remain.` : 'All explanation review items are resolved. Market facts remain available in the report.';
+    state.lessons.push({ lesson: decision === 'approved' ? 'Use qualified wording when market context does not prove causation.' : 'Keep unsupported causal explanations held for review.', active: true, learnedFrom: latest.runId, outcome: decision, createdAt: new Date().toISOString() });
+    selectedReviewSymbol = null; persistState(); renderState(); reviewDialog.close();
   }
 
-  function reportProblem() {
-    const latest = state.runs.at(-1);
-    const note = window.prompt('Describe the problem for the reviewer. This report does not change the run decision:');
-    if (!note?.trim() || !latest) return;
-    state.reports.push({ runId: latest.runId, note: note.trim(), reportedAt: new Date().toISOString() });
-    persistState();
-    setText('#run-status', `Problem report saved for ${latest.runId}. A reviewer must inspect it separately.`);
+  function downloadLatest() {
+    const latest = state.runs.at(-1); if (!latest) { setText('#run-status', 'Run a report before downloading.'); return; }
+    const lines = [`StockBrief report · ${latest.reportScope === 'previous_close' ? 'Previous close' : 'Live session'}`, `Run: ${latest.runId}`, `Created: ${formatDate(latest.createdAt)}`, ''];
+    latest.cards.forEach((card) => { lines.push(`${card.symbol} · ${card.company || 'Market observation'}`, `Current / close: ${formatMoney(card.price)}`, `Open: ${formatMoney(card.open_price)}`, `Day high: ${formatMoney(card.high_price)}`, `Day low: ${formatMoney(card.low_price)}`, `Previous close: ${formatMoney(card.comparison_price)}`, `Change: ${formatPercent(card.percent_change)}`, `Explanation: ${card.copy || 'None'}`, 'Headlines:', ...(card.headlines || []).map((item) => `- ${item.headline || item.claim} ${item.url || item.source_url || ''}`), ''); });
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${latest.runId}-stockbrief.txt`; link.click(); URL.revokeObjectURL(link.href); setText('#run-status', 'Latest report downloaded.');
   }
 
-  function resetDemo() {
-    state = cloneDefaultState();
-    localStorage.removeItem(STORAGE_KEY);
-    runKeyInput.value = '';
-    renderState();
-    setText('#run-status', 'Demo memory cleared. This is the reset step between test cases.');
+  async function scheduleReport() {
+    if (!liveMode || !client) { setText('#run-status', 'Email scheduling is available in live mode after account setup.'); return; }
+    if (!currentUser?.email) { setText('#run-status', 'Anonymous sessions can run and download reports, but an account email is required to schedule delivery.'); return; }
+    const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'schedule_report', report_scope: 'live', timezone: 'America/Los_Angeles' } });
+    if (error) { setText('#run-status', `Schedule failed: ${error.message}`); return; }
+    setText('#run-status', data?.reasons?.includes('email_provider_required_for_delivery') ? `Market-close schedule saved for ${currentUser.email}; an email provider must still be connected for delivery.` : `Market-close report scheduled for ${currentUser.email}.`);
   }
 
+  function resetDemo() { state = cloneDefaultState(); localStorage.removeItem(STORAGE_KEY); runKeyInput.value = ''; renderState(); setText('#run-status', 'Demo memory cleared.'); }
   async function refreshAuth() {
-    if (!client) { currentUser = null; authState.textContent = liveMode ? 'Unavailable' : 'Demo'; authMessage.textContent = liveMode ? 'Live configuration is incomplete. Use the demo link or configure Supabase first.' : 'Demo mode is active. Sign-in is only needed for the connected workflow.'; return; }
-    const { data } = await client.auth.getSession();
-    currentUser = data.session?.user || null;
-    authState.textContent = currentUser ? 'Signed in' : 'Signed out';
-    signoutButton.hidden = !currentUser;
-    authForm.querySelector('.auth-submit').hidden = Boolean(currentUser);
-    authForm.querySelector('#auth-email').disabled = Boolean(currentUser);
-    authForm.querySelector('#auth-password').disabled = Boolean(currentUser);
-    authMessage.textContent = currentUser ? `Signed in as ${currentUser.email}.` : 'Sign in with the Supabase test user before using live mode.';
+    if (!client) { currentUser = null; authState.textContent = liveMode ? 'Unavailable' : 'Demo'; authMessage.textContent = liveMode ? 'Live mode needs Supabase configuration.' : 'Demo mode is active. Use the labeled fixtures without signing in.'; return; }
+    const { data } = await client.auth.getSession(); currentUser = data.session?.user || null; authState.textContent = currentUser ? (isAnonymous() ? 'Anonymous' : 'Signed in') : 'Signed out'; signoutButton.hidden = !currentUser; createAccountButton.hidden = Boolean(currentUser); anonymousButton.hidden = Boolean(currentUser); authForm.querySelector('.auth-submit').hidden = Boolean(currentUser); authForm.querySelector('#auth-email').disabled = Boolean(currentUser); authForm.querySelector('#auth-password').disabled = Boolean(currentUser); authMessage.textContent = currentUser ? (isAnonymous() ? 'Anonymous session: reports and downloads are available; email scheduling needs an account email.' : `Signed in as ${currentUser.email}.`) : 'Sign in, create an account, or continue anonymously.';
   }
+  async function signIn(event) { event.preventDefault(); if (!client) { authMessage.textContent = 'Demo mode does not require sign-in.'; return; } authMessage.textContent = 'Signing in…'; const { error } = await client.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value }); await refreshAuth(); if (error) authMessage.textContent = `Sign-in failed: ${error.message}`; else authMessage.textContent = 'Signed in.'; }
+  async function createAccount() { if (!client) { authMessage.textContent = 'Create an account in live mode.'; return; } const email = $('#auth-email').value.trim(); const password = $('#auth-password').value; if (!email || !password) { authMessage.textContent = 'Enter an email and password first.'; return; } const { data, error } = await client.auth.signUp({ email, password }); await refreshAuth(); authMessage.textContent = error ? `Account creation failed: ${error.message}` : (data.session ? 'Account created and signed in.' : 'Account created. Check your email if confirmation is required.'); }
+  async function continueAnonymously() { if (!client) { authMessage.textContent = 'Anonymous sessions are available in live mode.'; return; } authMessage.textContent = 'Starting anonymous session…'; const { error } = await client.auth.signInAnonymously(); await refreshAuth(); authMessage.textContent = error ? `Anonymous sign-in failed: ${error.message}` : 'Anonymous session started.'; }
 
-  async function signIn(event) {
-    event.preventDefault();
-    if (!client) {
-      authMessage.textContent = liveMode
-        ? 'Live sign-in is unavailable because the Supabase client is not configured.'
-        : 'Demo mode does not use moderator sign-in. Save a watchlist and run the demo directly.';
-      return;
+  $('#mode-pill').textContent = liveMode ? 'Live market reports' : 'Demo market reports';
+  $('#watchlist-form').addEventListener('submit', saveWatchlist); symbolsInput.addEventListener('input', () => { watchlistMessage.textContent = ''; });
+  authForm.addEventListener('submit', signIn); createAccountButton.addEventListener('click', createAccount); anonymousButton.addEventListener('click', continueAnonymously); signoutButton.addEventListener('click', async () => { if (client) await client.auth.signOut(); await refreshAuth(); });
+  runButton.addEventListener('click', () => runReport('live')); previousButton.addEventListener('click', () => runReport('previous_close')); downloadButton.addEventListener('click', downloadLatest); scheduleButton.addEventListener('click', scheduleReport);
+  reviewButton.addEventListener('click', openReview); $('#approve-button').addEventListener('click', () => decideReview('approved')); $('#reject-button').addEventListener('click', () => decideReview('rejected'));
+  $('#report-button').addEventListener('click', async () => {
+    const latest = state.runs.at(-1);
+    const note = window.prompt('Briefly describe the problem with this report:');
+    if (!note?.trim()) return;
+    if (!liveMode || !client || !currentUser) {
+      state.reports.push({ runId: latest?.runId || null, note: note.trim(), createdAt: new Date().toISOString() });
+      persistState(); setText('#run-status', 'Problem recorded in demo memory.'); return;
     }
-    authMessage.textContent = 'Signing in…';
-    const { error } = await client.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value });
-    authMessage.textContent = error ? `Sign-in failed: ${error.message}` : 'Signed in.';
-    await refreshAuth();
-  }
-
-  $('#mode-pill').textContent = liveMode ? 'Live connection' : 'Demo + external tool';
-  $('#watchlist-form').addEventListener('submit', saveWatchlist);
-  authForm.addEventListener('submit', signIn);
-  signoutButton.addEventListener('click', async () => { if (client) await client.auth.signOut(); await refreshAuth(); });
-  runButton.addEventListener('click', runCheck);
-  $('#review-button').addEventListener('click', openReview);
-  $('#approve-button').addEventListener('click', () => decideReview('approved'));
-  $('#reject-button').addEventListener('click', () => decideReview('rejected'));
-  $('#report-button').addEventListener('click', reportProblem);
-  pauseButton.addEventListener('click', () => { state.paused = !state.paused; persistState(); renderState(); setText('#run-status', state.paused ? 'Runs are paused. No retrieval or delivery action can start.' : 'Runs are resumed.'); });
-  resetButton.addEventListener('click', resetDemo);
+    const { error } = await client.functions.invoke('run-stockbrief', { body: { action: 'report_problem', run_id: latest?.runId || null, note: note.trim() } });
+    setText('#run-status', error ? `Problem report failed: ${error.message}` : 'Problem report recorded for this run.');
+  });
+  pauseButton.addEventListener('click', async () => {
+    const nextPaused = !state.paused;
+    if (liveMode && client && currentUser) {
+      const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'set_pause', paused: nextPaused, reason: nextPaused ? 'Paused from the StockBrief dashboard.' : 'Resumed from the StockBrief dashboard.' } });
+      if (error || data?.status === 'failed') { setText('#run-status', `Pause change failed: ${error?.message || data?.reasons?.join(', ') || 'reviewer access is required.'}`); return; }
+    } else if (liveMode && !currentUser) {
+      setText('#run-status', 'Sign in before changing the global pause switch.'); return;
+    }
+    state.paused = nextPaused; persistState(); renderState(); setText('#run-status', state.paused ? 'Reports are paused.' : 'Reports are resumed.');
+  }); resetButton.addEventListener('click', resetDemo);
   if (client) client.auth.onAuthStateChange(() => refreshAuth());
-  setText('#window-value', `Current session · ${new Date().toLocaleString([], { timeZoneName: 'short' })}`);
-  setText('#run-time', 'No run yet');
-  setText('#sources-value', 'Awaiting first run');
-  renderState();
-  refreshAuth();
-  loadSkillContract();
+  setText('#window-value', `Current session · ${new Date().toLocaleString([], { timeZoneName: 'short' })}`); renderState(); refreshAuth(); loadSkillContract();
 })();

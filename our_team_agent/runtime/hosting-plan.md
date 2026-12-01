@@ -13,7 +13,7 @@ Written in plain words with the BUS 4498 Agent Builder Kit. Our AI assistant tur
 
 ## What our agent does
 
-StockBrief monitors each user’s saved stock watchlist, retrieves current market data and source-backed context, explains movement cautiously, suggests neutral topics to monitor, and sends a concise briefing without providing personalized financial advice or making trades.
+StockBrief lets a visitor create a symbol-only watchlist, run a live or previous-close market report, and download the result. Each report includes current/closing price, open, day high, day low, previous close, percent change, and related news headlines. It may explain movement cautiously and hold unsupported causal wording for review, but market facts remain visible. It does not provide personalized financial advice or make trades.
 
 ## Our tasks
 
@@ -21,7 +21,7 @@ Use the tasks in our task specifications: `our_team_agent/agent/workflow-of-task
 
 ## Who can see or change what
 
-Each user can view and change only their own watchlist and briefing history. StockBrief can read the approved market and context sources, but it cannot access another user’s private watchlist or recipient email. The designated reviewer can see exception packets and approve or reject qualified wording; the agent never approves its own exception. Only the validated recipient receives a briefing email.
+Each user can view and change only their own watchlist and report history. Anonymous Supabase sessions can save, run, and download their own reports. A non-anonymous account with an email is required to schedule a market-close email; the schedule uses the authenticated account email and is never entered as a separate watchlist field. The designated reviewer can approve or reject qualified explanation wording; approval does not gate the market facts. Actual delivery requires a separately connected email provider and a delivery receipt.
 
 ## External tools and applications
 
@@ -30,9 +30,9 @@ Each user can view and change only their own watchlist and briefing history. Sto
 | 1 | Finnhub Stock API (`finnhub.io`) | Reads current quotes and company news for saved US stock symbols, with source and observation metadata. | Reads from it | Public market data | `FINNHUB_API_KEY` in Supabase Edge Function Secrets; labeled fixtures remain available for test mode if the key is unavailable. |
 | 2 | Finnhub Company News endpoint | Reads dated company headlines for a symbol and time window; headlines are context, not proof of causation. | Reads from it | Public market data | Same `FINNHUB_API_KEY`; bounded query and freshness checks in the controller. |
 | 3 | Yahoo Finance chart endpoint (demo fallback only) | Supplies a read-only comparison observation when the browser demo cannot use the server-side Finnhub adapter; never presented as the connected production source. | Reads from it | Public market data | No key in the website; failures are labeled and fall back to synthetic fixtures. |
-| 4 | Gmail API | Sends the completed briefing only after the recipient and content checks pass, then records the provider response. | Sends with it | Confidential recipient/message metadata | Google sign-in/OAuth refresh configuration held server-side; no Gmail token in the website. |
+| 4 | Email provider (future delivery adapter) | Delivers a scheduled market-close report to the authenticated account email and records provider status. | Sends with it | Confidential account email and report metadata | Provider secret held server-side; the current build records schedules but does not claim delivery. |
 
 ## Files people upload
 
-No file uploads planned; users enter structured watchlist symbols and recipient email in the app.
+No file uploads planned; users enter structured ticker symbols. Account identity supplies the email used for optional scheduling.
 

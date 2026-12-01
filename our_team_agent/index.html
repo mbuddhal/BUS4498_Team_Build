@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="StockBrief watchlist monitoring dashboard" />
-    <title>StockBrief · Watchlist briefings</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <title>StockBrief · Live market reports</title>
+    <link rel="stylesheet" href="./styles.css?v=20261201-g5" />
   </head>
   <body>
     <header class="topbar">
@@ -37,7 +37,7 @@
         <aside class="control-card card" aria-labelledby="watchlist-title">
           <div class="auth-box" aria-labelledby="auth-title">
             <div class="section-heading">
-              <div><p class="eyebrow">Access</p><h2 id="auth-title">Moderator sign-in</h2></div>
+              <div><p class="eyebrow">Access</p><h2 id="auth-title">Your session</h2></div>
               <span class="auth-state" id="auth-state">Demo</span>
             </div>
             <form id="auth-form">
@@ -46,27 +46,27 @@
               <label for="auth-password">Password</label>
               <input id="auth-password" name="auth-password" type="password" autocomplete="current-password" />
               <button class="secondary-button auth-submit" type="submit">Sign in</button>
+              <button class="text-button auth-create" id="create-account-button" type="button">Create account</button>
+              <button class="text-button auth-anonymous" id="anonymous-button" type="button">Continue anonymously</button>
               <button class="text-button auth-signout" id="signout-button" type="button" hidden>Sign out</button>
             </form>
-            <p class="auth-message" id="auth-message">Demo mode is active. Sign-in is only needed for the connected workflow.</p>
+            <p class="auth-message" id="auth-message">Demo mode is active. Live mode supports account or anonymous sessions.</p>
           </div>
           <div class="section-heading">
             <div><p class="eyebrow">T1 · configuration</p><h2 id="watchlist-title">Active watchlist</h2></div>
             <span class="status-dot" title="Configuration ready"></span>
           </div>
-          <p class="muted">Use symbols only. StockBrief will not change your list during a run.</p>
+          <p class="muted">Save symbols once, then run a live report or view the previous close.</p>
           <form id="watchlist-form">
             <label for="symbols">Symbols</label>
             <input id="symbols" name="symbols" value="AAPL, MSFT, NVDA" autocomplete="off" spellcheck="false" />
-            <label for="recipient">Briefing recipient</label>
-            <input id="recipient" name="recipient" type="text" inputmode="email" value="student@example.edu" autocomplete="email" />
-            <label for="schedule">Schedule</label>
-            <select id="schedule" name="schedule">
-              <option value="open">Market open</option>
-              <option value="close" selected>Market close</option>
-              <option value="manual">Manual only</option>
-            </select>
-            <button class="primary-button" type="submit">Save watchlist</button>
+            <div class="watchlist-actions">
+              <button class="primary-button" type="submit">1. Save watchlist</button>
+              <button class="secondary-button watchlist-run" id="run-button" type="button">2. Run live report</button>
+              <button class="secondary-button watchlist-run" id="previous-button" type="button">View previous close</button>
+            </div>
+            <p class="watchlist-message" id="watchlist-message" role="status" aria-live="polite"></p>
+            <p class="workflow-note">Live mode requires a Supabase session. Anonymous sessions can run and download reports, but cannot schedule email.</p>
           </form>
           <div class="boundary-box">
             <strong>What this agent will not do</strong>
@@ -81,13 +81,16 @@
         <section class="briefing-card card" aria-labelledby="briefing-title">
           <div class="section-heading">
             <div><p class="eyebrow">Latest run · <span id="run-time">No run yet</span></p><h2 id="briefing-title">Watchlist briefing</h2></div>
-            <button class="secondary-button" id="run-button" type="button">Run a check</button>
           </div>
-          <div id="run-status" class="run-status" role="status" aria-live="polite">Ready for a bounded demo briefing.</div>
+          <div id="run-status" class="run-status" role="status" aria-live="polite">Save a watchlist to begin.</div>
+          <div class="report-actions" aria-label="Report actions">
+            <button class="secondary-button" id="download-button" type="button">Download latest report</button>
+            <button class="secondary-button" id="schedule-button" type="button">Schedule market-close email</button>
+          </div>
           <div id="briefing-list" class="briefing-list"></div>
           <div class="review-callout" id="review-callout" hidden>
             <div class="callout-icon">!</div>
-            <div><strong>Human review stays in the loop.</strong><p id="review-reason">The evidence is not strong enough to state a cause.</p><p class="review-symbol" id="review-symbol"></p></div>
+            <div><strong>Explanation review</strong><p id="review-reason">The evidence is not strong enough to state a cause.</p><p class="review-symbol" id="review-symbol"></p></div>
             <button class="text-button" id="review-button" type="button">Open review packet</button>
           </div>
         </section>
@@ -106,7 +109,7 @@
           <p class="eyebrow">Memory and safeguards</p>
           <h2>Nothing happens twice</h2>
           <div class="memory-item"><span class="check">✓</span><span>Run IDs and idempotency keys prevent duplicate briefings.</span></div>
-          <div class="memory-item"><span class="check">✓</span><span id="watchlist-memory">Saved watchlist persists across sessions.</span></div>
+          <div class="memory-item"><span class="check">✓</span><span id="watchlist-memory">Saved symbols persist across sessions.</span></div>
           <div class="memory-item"><span class="check">✓</span><span id="lesson-memory">Reviewer lessons are not active yet.</span></div>
           <div class="memory-item"><span class="check">✓</span><span id="run-memory">Runs remembered across sessions: 0</span></div>
           <p class="muted" id="memory-status">No active lessons yet.</p>
@@ -116,19 +119,19 @@
       <section class="test-hint card compact-card" aria-label="Test controls">
         <p class="eyebrow">Safe test controls</p>
         <h2>Repeatable cases</h2>
-        <p class="muted">Use the optional run key to demonstrate duplicate protection: run once, then run again with the same key. Reset demo clears local memory between cases. The external market tool is read-only; fixture fallback is labeled when browser access is unavailable.</p>
+      <p class="muted">Use the optional run key to demonstrate duplicate protection. Reset demo clears local memory between cases. Demo fixtures are labeled; live reports show Finnhub market facts and news headlines.</p>
         <label for="run-key">Optional idempotency key</label>
         <input id="run-key" name="run-key" placeholder="Example: case-E1" autocomplete="off" />
       </section>
 
-      <footer class="footer-note">StockBrief is a classroom prototype. Demo mode uses labeled fixtures when a browser cannot reach the external market-data provider; live mode requires the configured Supabase workflow.</footer>
+      <footer class="footer-note">StockBrief is an informational market-report prototype. It does not provide buy, sell, or hold directions. Live reports require the configured Supabase workflow.</footer>
     </main>
 
     <dialog id="review-dialog" aria-labelledby="review-dialog-title">
       <form method="dialog" class="dialog-card">
         <button class="close-button" value="cancel" aria-label="Close review packet">×</button>
         <p class="eyebrow">T9 · human review</p>
-        <h2 id="review-dialog-title">Unsupported insight held</h2>
+        <h2 id="review-dialog-title">Cause explanation held</h2>
         <p id="dialog-review-reason">One source-backed explanation is not strong enough to state a cause.</p>
         <div class="packet"><span>Run</span><strong id="dialog-run-id">Not started</strong><span>Symbol</span><strong id="dialog-review-symbol">-</strong><span>Decision</span><strong>Pending reviewer</strong></div>
         <div class="dialog-actions">
@@ -140,7 +143,7 @@
     </dialog>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
     <script src="./config.js" onerror="window.STOCKBRIEF_CONFIG = { mode: 'demo' }"></script>
-    <script src="./market-data.js?v=20261201-g1"></script>
-    <script src="./app.js?v=20261201-g1-fix" defer></script>
+    <script src="./market-data.js?v=20261201-g9"></script>
+    <script src="./app.js?v=20261201-g9" defer></script>
   </body>
 </html>

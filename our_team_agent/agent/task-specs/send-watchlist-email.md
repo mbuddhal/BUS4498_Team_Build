@@ -9,7 +9,7 @@
 
 ## 1. Task Description
 
-T7 sends the validated watchlist briefing to the recipient stored in the validated configuration. It performs the only external delivery action in the scheduled workflow, records the provider response, and distinguishes confirmed delivery from an unknown or failed outcome. It must not change the recipient, send to an unverified address, or claim success without usable delivery evidence.
+T7 handles optional market-close delivery for a non-anonymous authenticated account. It uses the account email supplied by Supabase, records the provider response, and distinguishes confirmed delivery from an unknown or failed outcome. Saving a schedule is not the same as delivering an email, and the system must not claim success without usable delivery evidence.
 
 ## 2. Inputs
 
@@ -21,9 +21,9 @@ T7 sends the validated watchlist briefing to the recipient stored in the validat
 
 ### Input 2
 
-- **Input name:** Validated recipient record
-- **Contents and format:** Structured record containing the validated recipient email, configuration ID, run ID, and active status.
-- **Source:** T1 — Retrieve Active Watchlist Configuration.
+- **Input name:** Authenticated account schedule
+- **Contents and format:** Structured record containing the authenticated account email, report scope, timezone, run ID, and active status.
+- **Source:** Account-scoped schedule table.
 
 - **If a required input is missing or invalid:** Do not send. Record the missing input and route the run to the Run and Delivery Log as delivery-not-attempted.
 

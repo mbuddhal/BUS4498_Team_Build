@@ -9,14 +9,14 @@
 
 ## 1. Task Description
 
-T2 retrieves a current, timestamped market snapshot for every symbol in the validated watchlist. It supplies the factual price movement data used by later context and explanation tasks. T2 reports source and freshness for every result and never estimates, fills, or silently drops a missing value.
+T2 retrieves a timestamped market snapshot for every symbol in the validated watchlist. A live snapshot includes current/closing price, open, day high, day low, previous close, percent change, market status, and observation time. A previous-close report uses the latest completed daily candle. T2 reports source and freshness for every result and never estimates, fills, or silently drops a missing value.
 
 ## 2. Inputs
 
 ### Input 1
 
 - **Input name:** Validated watchlist record
-- **Contents and format:** Structured record from T1 containing one or more normalized stock symbols, run ID, schedule, and validation timestamp.
+- **Contents and format:** Structured record from T1 containing one or more normalized stock symbols, run ID, report scope, and validation timestamp.
 - **Source:** T1 — Retrieve Active Watchlist Configuration.
 
 - **If a required input is missing or invalid:** Record the input error and stop the run before querying sources. Send the case to the Run and Delivery Log; do not continue with a partial or unvalidated watchlist.

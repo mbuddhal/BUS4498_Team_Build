@@ -7,12 +7,12 @@
 - Confirmed baseline: repository README, `our_team_agent/agent/workflow-of-tasks.md`, nine task specifications, and Week 11 runtime plans.
 - Implementation baseline: commit `f71ed4d` on `main`; the dashboard and OpenAI synthesis workflow are published.
 - Delivery target: GitHub Pages frontend plus Supabase database and Edge Functions. Pages deployment is not yet configured.
-- Current status: dashboard demo verified; schema/function code reviewed; live Supabase/OpenAI/provider integration unverified.
+- Current status: dashboard demo and Group 1 controls verified; Group 2 schema/controller changes reviewed locally; live Supabase/OpenAI/provider integration and deployment remain unverified.
 - Owners: Manu Buddhala and Zoe Lee.
 
 ## 2. Architecture and repository map
 
-The browser dashboard collects a watchlist and displays a briefing. The future authenticated path will call the Supabase Edge Function, which validates the user and idempotency key, reads or receives evidence, calls OpenAI, validates the structured result, persists the run, and creates a review packet when evidence is insufficient.
+The browser dashboard collects a symbol-only watchlist and displays a live or previous-close market report. The authenticated path calls the Supabase Edge Function, which validates the user and idempotency key, retrieves Finnhub quote/candle/news evidence, calls OpenAI for constrained explanation text, persists the run, and creates review packets when a causal explanation is unsupported. Market facts are displayed even when an explanation is held. Anonymous sessions can use owner-scoped report features; account-email scheduling uses the separate `report_schedules` table. Reviewer decisions, problem reports, and pause changes use separate guarded controller actions.
 
 | Component | Responsibility | Source |
 |---|---|---|
@@ -26,7 +26,7 @@ The browser dashboard collects a watchlist and displays a briefing. The future a
 
 - OpenAI model: `gpt-6-luna` through `POST https://api.openai.com/v1/responses`.
 - Output contract: strict JSON schema with movement, cautious explanation, neutral suggestions, citations, limitations, and `supported`/`held_for_review` status.
-- Privacy setting: `store: false` in the OpenAI request; recipient email is not included in the model input.
+- Privacy setting: `store: false` in the OpenAI request; account email is not included in the model input.
 - Required secret: `OPENAI_API_KEY` in Supabase Secrets.
 - Optional safe settings: `OPENAI_MODEL`, `ALLOWED_ORIGIN`.
 - No credentials are stored in the repository.
@@ -43,11 +43,11 @@ The browser dashboard collects a watchlist and displays a briefing. The future a
 
 ## 5. Data and persistence
 
-The migration creates owner-scoped tables for watchlists, market evidence, context evidence, briefing runs, review packets, and lessons. RLS policies restrict access to the authenticated owner. The unique `(user_id, idempotency_key)` constraint prevents duplicate runs. Backup/restore and production retention are not verified.
+Migrations `002_stockbrief.sql` and `003_market_report_workflow.sql` create owner-scoped tables for symbol-only watchlists, optional schedules, market evidence, context evidence, briefing runs, review packets, lessons, reviewers, agent settings, and problem reports. RLS policies restrict owner data and expose review controls only to active reviewers. The unique `(user_id, idempotency_key)` constraint prevents duplicate runs, and reviewer lessons are unique per run/outcome. Backup/restore and production retention are not verified.
 
 ## 6. Workflow controls and human review
 
-The controller owns authentication, evidence-only inputs, idempotency, output schema validation, prohibited-advice rejection, and held-review packet creation. Unsupported causal explanations stop at human review. The agent does not approve its own exception and cannot authorize trading directions. Pause controls are represented in the schema and demo; server-side pause enforcement remains to be connected to the deployed workflow.
+The controller owns authentication, evidence-only inputs, idempotency, output schema validation, prohibited-advice rejection, held-review packet creation, pause enforcement, reviewer authorization, and trusted lesson/report writes. Unsupported causal explanations stop at human review. The agent does not approve its own exception and cannot authorize trading directions. Group 2 server-side controls are implemented locally but remain unverified in the deployed project.
 
 ## 7. Setup and operation
 
@@ -70,6 +70,6 @@ The static dashboard was verified locally for initial render, demo run, pause bl
 |---|---|---|---|---|
 | P0 | Supabase migration/function | Apply migration and deploy function; pass authenticated N1–N3 and E1 tests without cross-user reads. | Manu and Zoe | Blocks live use |
 | P0 | Market/context adapters | Select approved providers, implement freshness/source validation, and pass N2/E2 with representative evidence. | Unassigned | Blocks live use |
-| P0 | Email adapter | Select provider, validate recipient scope and delivery idempotency, then pass N5. | Unassigned | Blocks scheduled delivery |
+| P0 | Email delivery adapter | Select provider, send the authenticated account’s scheduled report, validate delivery idempotency, and record provider status. | Unassigned | Blocks actual email delivery; schedule records alone are not delivery |
 | P1 | Frontend auth/config | Connect sign-in, publishable key, function URL, and RLS-aware client; verify the Pages base path. | Manu and Zoe | Blocks public deployment |
 | P1 | Handoff/test evidence | Run the Builder Kit test controls and replace pending statuses with observed receipts. | Manu and Zoe | Blocks final submission claim |
