@@ -6,4 +6,5 @@ window.STOCKBRIEF_CONFIG = {
   supabasePublishableKey: 'sb_publishable_REPLACE_WITH_TEAM_PROJECT_KEY',
   functionsUrl: 'https://iwrgkcgqdfcbzjzrfmpp.supabase.co/functions/v1/run-stockbrief',
   model: 'gpt-6-luna',
+  marketDataMode: 'external-with-fixture-fallback',
 };

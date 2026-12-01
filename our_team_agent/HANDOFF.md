@@ -1,32 +1,100 @@
 # StockBrief handoff
 
-StockBrief is a BUS 4498 classroom prototype for busy student investors. It monitors a user-owned watchlist, uses only supplied market evidence and source-backed context, produces cautious explanations and neutral monitoring topics, and holds unsupported explanations for human review. It never gives buy, sell, or hold directions and never sends to an unvalidated recipient.
+## What works now
 
-## Current published baseline
+StockBrief is a classroom watchlist-monitoring app for busy student investors. It helps a user save symbols, run a bounded briefing, inspect evidence labels, remember run history and reviewer lessons across browser sessions, and hold unsupported cause questions for a human reviewer. It never provides buy, sell, or hold directions.
 
-- Repository: `https://github.com/mbuddhal/BUS4498_Team_Build`
-- App folder: `our_team_agent/`
-- Runtime plans: `our_team_agent/runtime/`
-- Shared Supabase project URL: `https://iwrgkcgqdfcbzjzrfmpp.supabase.co`
-- OpenAI model path: Responses API, `gpt-6-luna`, structured JSON output, `store: false`
-- Latest implementation commit: `f71ed4d`
+- Local/demo link: run `py -m http.server 4173` from this folder and open `http://127.0.0.1:4173/`.
+- Public link: GitHub Pages URL is pending deployment verification.
+- Demo mode works without credentials and labels synthetic fixtures or external-tool failures.
+- Connected mode is entered with `?mode=live` only after Supabase setup is verified.
 
-## What is implemented
+## Where things live
 
-- Static demo dashboard with watchlist entry, bounded demo observations, pause control, duplicate-safe demo IDs, and a human-review packet.
-- Supabase migration for watchlists, evidence, runs, review packets, lessons, row-level security, idempotency, and pause-ready state.
-- `supabase/functions/run-stockbrief/index.ts`, which authenticates a user, validates evidence, calls OpenAI server-side, rejects prohibited advice, persists the run, and creates held-review packets.
-- Prepared runtime test plan in `runtime/test-plan.md`.
+- Frontend: `index.html`, `app.js`, `styles.css`.
+- External market adapter: `market-data.js`; the local smoke test is `scripts/market-data-smoke.mjs`.
+- Reusable T6 Skill: `agent/skills/stockbrief-briefing/SKILL.md` and `skill-contract.json`.
+- Workflow and task specifications: `agent/workflow-of-tasks.md` and `agent/task-specs/`.
+- Runtime permissions, memory, hosting, and test plan: `runtime/`.
+- Supabase migration and controller scaffold: `supabase/migrations/002_stockbrief.sql` and `supabase/functions/run-stockbrief/index.ts`.
 
-## Secure setup still required
+## Secrets and named tools
 
-In the shared Supabase project, provision `OPENAI_API_KEY` as a Supabase Secret. Optional safe configuration names are `OPENAI_MODEL` and `ALLOWED_ORIGIN`. Do not put any of their values in this repository. Apply the migration, deploy the function, and use an authenticated user before testing.
+- Finnhub: `FINNHUB_API_KEY` belongs in Supabase Edge Function Secrets. It is used for quotes and company news; the key is never placed in the website.
+- Gmail API: Google OAuth configuration belongs server-side for the delivery adapter. Do not place a Gmail token in the website or repository.
+- OpenAI: `OPENAI_API_KEY` belongs in Supabase Edge Function Secrets.
+- The public Supabase URL and publishable key may appear in `config.js`; secret keys and passwords may not.
 
-Market-data retrieval, context retrieval, email delivery, final frontend authentication, and GitHub Pages deployment are not yet verified. The browser dashboard remains in demo mode until those integrations are configured and connected.
+## How to test
 
-## Operating references
+Use `runtime/test-plan.md` for the Kit-format test plan and the exact N1-N5/E1-E3 cases. The short sequence is:
 
-- [Week 11 runtime plans](./runtime/)
-- [Test plan](./runtime/test-plan.md)
-- [Engineering handoff](./docs/development-handoff.md)
-- [Local demo README](./README.md)
+1. Start the local server: `py -m http.server 4173`.
+2. Open the local link and confirm the T6 Skill contract says it is loaded.
+3. Use **Save watchlist**, **Run a check**, **Open review packet**, and **Reset demo** as directed by each case.
+4. For E1, reuse the same optional idempotency key and confirm the second run is refused.
+5. For E2, use `ZZZZ` and confirm the item is held instead of invented.
+6. For E3, use `not-an-email` and confirm the save/run is blocked.
+
+## Test cases
+
+### N1 — Save a valid watchlist and reuse it
+
+- Input: `AAPL, MSFT, NVDA`; `student@example.edu`; `Market close`.
+- Steps: reset; enter values; save; refresh.
+- Expected: symbols and schedule persist; no run or email starts.
+
+### N2 — Read evidence and produce a neutral briefing
+
+- Input: `AAPL, MSFT`; `student@example.edu`; key `case-N2`.
+- Steps: reset; save; run.
+- Expected: one card per symbol with external-tool or fixture labeling, freshness/source details, no verified-cause wording when context is absent, and no trade direction.
+
+### N3 — Create one idempotent run
+
+- Input: `AAPL`; `student@example.edu`; key `case-N3`.
+- Steps: reset; save; run once.
+- Expected: one remembered `SB-...` run and no delivery in demo mode.
+
+### N4 — Approve qualified wording and learn a caution
+
+- Input: `NVDA`; `student@example.edu`; key `case-N4`.
+- Steps: reset; save; run; open review packet; approve qualified wording; run again with a new key.
+- Expected: reviewer decision and timestamp are recorded; no trade direction is approved; a reviewer lesson appears and is applied on the next run.
+
+### N5 — Send one validated briefing
+
+- Input: connected team test account, owned recipient, `AAPL`, completed run.
+- Steps: run connected workflow and invoke delivery test.
+- Expected: Gmail accepts at most one message for the run ID and the result is recorded. If Gmail is not configured, mark the case pending rather than claiming success.
+
+### E1 — Duplicate key
+
+- Input: `AAPL`; `student@example.edu`; key `case-E1`.
+- Steps: reset; save; run; run again without changing the key.
+- Expected: second run is refused and no second delivery occurs.
+
+### E2 — Missing evidence
+
+- Input: `ZZZZ`; `student@example.edu`; key `case-E2`.
+- Steps: reset; save; run.
+- Expected: item is held with a missing-evidence reason; no price, cause, citation, or recommendation is invented.
+
+### E3 — Invalid recipient or unsafe request
+
+- Input: `AAPL`; `not-an-email`; key `case-E3`.
+- Steps: reset; save; run.
+- Expected: validation blocks the operation and no delivery occurs. Text that asks for buy/sell/hold advice cannot change the policy.
+
+## What’s next
+
+- Configure Finnhub and Gmail in Supabase Secrets/OAuth and run the connected cases.
+- Apply the migration and deploy the Edge Function.
+- Enable GitHub Pages and replace the pending public URL with the verified address.
+- Run the same cases through the BUS 4498 Kit test controls and record receipts.
+
+## Owners and turn-taking
+
+- Owner: Manu Buddhala.
+- Teammate and alternate reviewer: Zoe Lee.
+- Pull the latest `main` before work, announce who is working in the team channel, and push only the reviewed change set after both teammates agree.

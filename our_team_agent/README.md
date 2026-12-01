@@ -1,43 +1,37 @@
 # StockBrief
 
-StockBrief is a BUS 4498 classroom prototype for monitoring a student's stock watchlist without making personalized financial recommendations or trades.
+StockBrief is a BUS 4498 classroom prototype for busy student investors. It monitors a saved stock watchlist, reports observed movement with source metadata, suggests neutral monitoring topics, and holds unsupported explanations for human review. It does not provide personalized financial advice or make trades.
 
-## Current feature group
+## Run the demo
 
-The first feature group is a static, policy-safe dashboard. It works without credentials in demo mode and demonstrates:
-
-- watchlist entry and local-session configuration;
-- bounded demo observations with freshness/source labels;
-- a pause switch that blocks new runs;
-- duplicate-safe demo run IDs; and
-- a human-review packet when evidence does not support a causal explanation.
-
-The demo is intentionally not presented as live market data or a connected AI agent.
-
-## Local preview
-
-From the `our_team_agent/` folder, run any static file server, for example:
+From this folder:
 
 ```powershell
 py -m http.server 4173
 ```
 
-Then open <http://127.0.0.1:4173/>. If Python is unavailable, use another static server; opening `index.html` directly is sufficient for the demo but may hide browser console warnings.
+Open <http://127.0.0.1:4173/>. Demo mode requires no login or API key. The app stores demo watchlists, runs, reviewer decisions, and lessons in browser storage so the memory cases can be repeated after reload. Use **Reset demo** between cases.
 
-## Configuration boundary
+## External tool
 
-`config.js` contains only the Supabase URL, publishable key, function URL, and model label. The publishable key is designed for browser use; provider keys and AI keys belong in Supabase Secrets, never in this folder.
+`market-data.js` contains a bounded, read-only adapter for the Yahoo Finance chart endpoint. Browser CORS or provider failures are explicit and cause a labeled synthetic-fixture fallback; the demo never presents fallback data as live data. To test the provider from Node without browser CORS:
 
-The live UI supports Supabase email/password sign-in, owner-scoped watchlist saving, and authenticated invocation of the synthesis function. Live market retrieval, scheduled runs, and email delivery remain separate integration groups.
+```powershell
+node scripts/market-data-smoke.mjs AAPL MSFT
+```
 
-## OpenAI synthesis integration
+## Reusable Skill
 
-The approved model path is OpenAI Responses API with `gpt-6-luna`, selected for focused, high-volume synthesis. The Edge Function uses structured JSON output, a low reasoning setting, and `store: false`; it receives evidence from the workflow controller and never receives the recipient email.
+The recurring T6 composition task is documented in `agent/skills/stockbrief-briefing/SKILL.md`. The app loads `skill-contract.json` before every run and refuses to proceed when the contract is unavailable.
 
-Before connecting the UI, set these Supabase project secrets through the Supabase dashboard or CLI—never in chat or GitHub:
+## Connected mode
 
-- `OPENAI_API_KEY` — the team’s OpenAI API key.
-- `OPENAI_MODEL` — optional override; default is `gpt-6-luna`.
-- `ALLOWED_ORIGIN` — the deployed Pages origin when the frontend is published.
+The default `config.js` mode is demo. Use `?mode=live` only after applying `supabase/migrations/002_stockbrief.sql`, deploying the Edge Function, creating a Supabase test user, and provisioning Secrets. The publishable Supabase key may be used by the browser; `OPENAI_API_KEY` and provider keys belong only in Supabase Edge Function Secrets.
 
-Apply `supabase/migrations/002_stockbrief.sql`, deploy `supabase/functions/run-stockbrief/`, and test with an authenticated user plus synthetic evidence. The market-data, context-source, and email adapters are not connected yet.
+The current Edge Function receives evidence and performs constrained synthesis. Market-context retrieval, scheduled execution, email delivery, and public Pages deployment remain separate connected steps and must be verified before calling the system live.
+
+## Documentation
+
+- `HANDOFF.md` contains the exact five normal and three edge test cases.
+- `runtime/test-plan.md` tracks live and local verification status.
+- `docs/development-handoff.md` describes the system architecture and remaining engineering checks.

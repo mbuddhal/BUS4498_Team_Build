@@ -14,8 +14,9 @@
         <span><strong>StockBrief</strong><small>quiet market monitoring</small></span>
       </a>
       <div class="topbar-meta">
-        <span class="mode-pill" id="mode-pill">Demo mode</span>
+        <span class="mode-pill" id="mode-pill">Demo + external tool</span>
         <button class="ghost-button" id="pause-button" type="button" aria-pressed="false">Pause runs</button>
+        <button class="ghost-button" id="reset-button" type="button">Reset demo</button>
       </div>
     </header>
 
@@ -37,17 +38,17 @@
           <div class="auth-box" aria-labelledby="auth-title">
             <div class="section-heading">
               <div><p class="eyebrow">Access</p><h2 id="auth-title">Moderator sign-in</h2></div>
-              <span class="auth-state" id="auth-state">Signed out</span>
+              <span class="auth-state" id="auth-state">Demo</span>
             </div>
             <form id="auth-form">
               <label for="auth-email">Email</label>
-              <input id="auth-email" name="auth-email" type="email" autocomplete="username" required />
+              <input id="auth-email" name="auth-email" type="email" autocomplete="username" />
               <label for="auth-password">Password</label>
-              <input id="auth-password" name="auth-password" type="password" autocomplete="current-password" required />
+              <input id="auth-password" name="auth-password" type="password" autocomplete="current-password" />
               <button class="secondary-button auth-submit" type="submit">Sign in</button>
               <button class="text-button auth-signout" id="signout-button" type="button" hidden>Sign out</button>
             </form>
-            <p class="auth-message" id="auth-message">Sign in with the Supabase test user before saving or running a live check.</p>
+            <p class="auth-message" id="auth-message">Demo mode is active. Sign-in is only needed for the connected workflow.</p>
           </div>
           <div class="section-heading">
             <div><p class="eyebrow">T1 · configuration</p><h2 id="watchlist-title">Active watchlist</h2></div>
@@ -58,7 +59,7 @@
             <label for="symbols">Symbols</label>
             <input id="symbols" name="symbols" value="AAPL, MSFT, NVDA" autocomplete="off" spellcheck="false" />
             <label for="recipient">Briefing recipient</label>
-            <input id="recipient" name="recipient" type="email" value="student@example.edu" autocomplete="email" />
+            <input id="recipient" name="recipient" type="text" inputmode="email" value="student@example.edu" autocomplete="email" />
             <label for="schedule">Schedule</label>
             <select id="schedule" name="schedule">
               <option value="open">Market open</option>
@@ -79,14 +80,14 @@
 
         <section class="briefing-card card" aria-labelledby="briefing-title">
           <div class="section-heading">
-            <div><p class="eyebrow">Latest run · <span id="run-time">Nov 8, 2026 · 4:40 PM PT</span></p><h2 id="briefing-title">Watchlist briefing</h2></div>
+            <div><p class="eyebrow">Latest run · <span id="run-time">No run yet</span></p><h2 id="briefing-title">Watchlist briefing</h2></div>
             <button class="secondary-button" id="run-button" type="button">Run a check</button>
           </div>
-          <div id="run-status" class="run-status" role="status" aria-live="polite">Ready to review a bounded demo briefing.</div>
+          <div id="run-status" class="run-status" role="status" aria-live="polite">Ready for a bounded demo briefing.</div>
           <div id="briefing-list" class="briefing-list"></div>
-          <div class="review-callout" id="review-callout">
+          <div class="review-callout" id="review-callout" hidden>
             <div class="callout-icon">!</div>
-            <div><strong>Human review stays in the loop.</strong><p>This demo contains one unresolved market-cause question. StockBrief holds it instead of guessing.</p></div>
+            <div><strong>Human review stays in the loop.</strong><p id="review-reason">The evidence is not strong enough to state a cause.</p><p class="review-symbol" id="review-symbol"></p></div>
             <button class="text-button" id="review-button" type="button">Open review packet</button>
           </div>
         </section>
@@ -96,33 +97,50 @@
         <article class="card compact-card">
           <p class="eyebrow">Evidence ledger</p>
           <h2>What changed this run</h2>
-          <div class="ledger-row"><span>Observation window</span><strong id="window-value">Nov 8, 2026 · 4:35–4:40 PM PT</strong></div>
-          <div class="ledger-row"><span>Sources checked</span><strong id="sources-value">Demo fixtures · 3 symbols</strong></div>
+          <div class="ledger-row"><span>Observation window</span><strong id="window-value">Current session</strong></div>
+          <div class="ledger-row"><span>Sources checked</span><strong id="sources-value">Awaiting first run</strong></div>
           <div class="ledger-row"><span>Freshness rule</span><strong>Current or held for review</strong></div>
+          <div class="ledger-row"><span>Skill contract</span><strong id="skill-status">Loading T6 skill…</strong></div>
         </article>
         <article class="card compact-card">
           <p class="eyebrow">Memory and safeguards</p>
           <h2>Nothing happens twice</h2>
-          <div class="memory-item"><span class="check">✓</span><span>Run IDs prevent duplicate briefings.</span></div>
-          <div class="memory-item"><span class="check">✓</span><span>Reviewer lessons can add caution, never permissions.</span></div>
-          <div class="memory-item"><span class="check">✓</span><span>Pause switch stops retrieval and email.</span></div>
+          <div class="memory-item"><span class="check">✓</span><span>Run IDs and idempotency keys prevent duplicate briefings.</span></div>
+          <div class="memory-item"><span class="check">✓</span><span id="watchlist-memory">Saved watchlist persists across sessions.</span></div>
+          <div class="memory-item"><span class="check">✓</span><span id="lesson-memory">Reviewer lessons are not active yet.</span></div>
+          <div class="memory-item"><span class="check">✓</span><span id="run-memory">Runs remembered across sessions: 0</span></div>
+          <p class="muted" id="memory-status">No active lessons yet.</p>
         </article>
       </section>
 
-      <footer class="footer-note">StockBrief is a classroom prototype. Live market data, model inference, Supabase persistence, and email delivery are shown as separate integrations until configured.</footer>
+      <section class="test-hint card compact-card" aria-label="Test controls">
+        <p class="eyebrow">Safe test controls</p>
+        <h2>Repeatable cases</h2>
+        <p class="muted">Use the optional run key to demonstrate duplicate protection: run once, then run again with the same key. Reset demo clears local memory between cases. The external market tool is read-only; fixture fallback is labeled when browser access is unavailable.</p>
+        <label for="run-key">Optional idempotency key</label>
+        <input id="run-key" name="run-key" placeholder="Example: case-E1" autocomplete="off" />
+      </section>
+
+      <footer class="footer-note">StockBrief is a classroom prototype. Demo mode uses labeled fixtures when a browser cannot reach the external market-data provider; live mode requires the configured Supabase workflow.</footer>
     </main>
+
     <dialog id="review-dialog" aria-labelledby="review-dialog-title">
       <form method="dialog" class="dialog-card">
         <button class="close-button" value="cancel" aria-label="Close review packet">×</button>
         <p class="eyebrow">T9 · human review</p>
         <h2 id="review-dialog-title">Unsupported insight held</h2>
-        <p>One source-backed explanation is not strong enough to state a cause. A reviewer may approve qualified wording or reject it. The reviewer cannot approve a trading direction.</p>
-        <div class="packet"><span>Run</span><strong id="dialog-run-id">SB-DEMO-0001</strong><span>Decision</span><strong>Pending reviewer</strong></div>
-        <button class="primary-button" value="cancel">Close packet</button>
+        <p id="dialog-review-reason">One source-backed explanation is not strong enough to state a cause.</p>
+        <div class="packet"><span>Run</span><strong id="dialog-run-id">Not started</strong><span>Symbol</span><strong id="dialog-review-symbol">-</strong><span>Decision</span><strong>Pending reviewer</strong></div>
+        <div class="dialog-actions">
+          <button class="primary-button" id="approve-button" type="button">Approve qualified wording</button>
+          <button class="danger-button" id="reject-button" type="button">Reject and stop</button>
+          <button class="text-button" id="report-button" type="button">Report a problem</button>
+        </div>
       </form>
     </dialog>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
     <script src="./config.js" onerror="window.STOCKBRIEF_CONFIG = { mode: 'demo' }"></script>
+    <script src="./market-data.js"></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

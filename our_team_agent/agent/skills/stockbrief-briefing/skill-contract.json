@@ -1,0 +1,10 @@
+{
+  "name": "stockbrief-briefing",
+  "version": "1.0.0",
+  "task": "T6",
+  "required": ["symbol", "movement", "explanation", "suggestions", "citations", "limitations", "support_status"],
+  "allowed_statuses": ["supported", "held_for_review"],
+  "prohibited_terms": ["buy", "sell", "hold", "target price", "outperform", "underperform"],
+  "human_gate": "held_for_review",
+  "source_policy": "Every factual claim must point to supplied evidence or be labeled as unknown."
+}

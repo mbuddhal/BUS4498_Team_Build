@@ -7,7 +7,7 @@ create table if not exists public.watchlists (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   symbols text[] not null check (cardinality(symbols) between 1 and 20),
-  recipient_email text not null,
+  recipient_email text not null check (recipient_email ~* '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'),
   schedule text not null default 'manual' check (schedule in ('open', 'close', 'manual')),
   is_active boolean not null default true,
   paused boolean not null default false,
@@ -75,6 +75,23 @@ create table if not exists public.review_packets (
   decided_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+create unique index if not exists review_packets_one_per_symbol
+  on public.review_packets(run_id, symbol);
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'watchlists_recipient_email_format'
+      and conrelid = 'public.watchlists'::regclass
+  ) then
+    alter table public.watchlists
+      add constraint watchlists_recipient_email_format
+      check (recipient_email ~* '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$');
+  end if;
+end $$;
 
 create table if not exists public.lessons (
   id uuid primary key default gen_random_uuid(),

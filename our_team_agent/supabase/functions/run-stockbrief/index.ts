@@ -2,6 +2,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const MODEL = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
 const OPENAI_API_URL = "https://api.openai.com/v1/responses";
+const FINNHUB_API_URL = "https://finnhub.io/api/v1";
+const MAX_SYMBOLS = 20;
+const MAX_CONTEXT_ITEMS = 5;
 const corsHeaders = {
   "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") || "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, idempotency-key",
@@ -52,6 +55,65 @@ function containsProhibitedAdvice(value: unknown) {
   return /\b(buy|sell|hold|target price|outperform|underperform)\b/i.test(text);
 }
 
+function validSymbol(value: string) {
+  return /^[A-Z][A-Z0-9.\-]{0,9}$/.test(value);
+}
+
+async function finnhubJson(path: string, apiKey: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${FINNHUB_API_URL}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(apiKey)}`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`finnhub_${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function retrieveFinnhubEvidence(symbols: string[], apiKey: string) {
+  const marketEvidence: Evidence[] = [];
+  const contextEvidence: ContextEvidence[] = [];
+  const now = new Date();
+  const from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const to = now.toISOString().slice(0, 10);
+
+  for (const symbol of symbols) {
+    const quote = await finnhubJson(`/quote?symbol=${encodeURIComponent(symbol)}`, apiKey);
+    if (!Number.isFinite(Number(quote?.c)) || !Number.isFinite(Number(quote?.pc))) throw new Error(`finnhub_invalid_quote_${symbol}`);
+    const observedAt = Number.isFinite(Number(quote?.t)) ? new Date(Number(quote.t) * 1000).toISOString() : now.toISOString();
+    marketEvidence.push({
+      symbol,
+      price: Number(quote.c),
+      comparison_price: Number(quote.pc),
+      percent_change: Number.isFinite(Number(quote?.dp)) ? Number(quote.dp) : Number((((quote.c - quote.pc) / quote.pc) * 100).toFixed(2)),
+      market_status: "market_data_received",
+      currency: "USD",
+      observed_at: observedAt,
+      source_name: "Finnhub Stock API",
+      source_url: "https://finnhub.io/",
+      freshness_seconds: Math.max(0, Math.round((now.getTime() - new Date(observedAt).getTime()) / 1000)),
+    });
+
+    const news = await finnhubJson(`/company-news?symbol=${encodeURIComponent(symbol)}&from=${from}&to=${to}`, apiKey);
+    for (const item of Array.isArray(news) ? news.slice(0, MAX_CONTEXT_ITEMS) : []) {
+      if (!item?.headline || !item?.url) continue;
+      contextEvidence.push({
+        symbol,
+        claim: String(item.headline),
+        source_name: "Finnhub Company News",
+        source_url: String(item.url),
+        published_at: Number.isFinite(Number(item.datetime)) ? new Date(Number(item.datetime) * 1000).toISOString() : undefined,
+        retrieved_at: now.toISOString(),
+      });
+    }
+  }
+  return { marketEvidence, contextEvidence };
+}
+
 const outputSchema = {
   type: "object",
   additionalProperties: false,
@@ -82,9 +144,6 @@ async function main(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const openaiKey = Deno.env.get("OPENAI_API_KEY");
-  if (!openaiKey) return json({ error: "model_not_configured", message: "OPENAI_API_KEY is not configured in Supabase Secrets." }, 503);
-
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return json({ error: "authentication_required" }, 401);
 
@@ -101,14 +160,29 @@ async function main(req: Request) {
 
   const symbols = Array.isArray(body?.symbols) ? body.symbols.map((symbol: unknown) => String(symbol).trim().toUpperCase()).filter(Boolean) : [];
   const recipientEmail = String(body?.recipient_email || "").trim();
-  const marketEvidence: Evidence[] = Array.isArray(body?.market_evidence) ? body.market_evidence : [];
-  const contextEvidence: ContextEvidence[] = Array.isArray(body?.context_evidence) ? body.context_evidence : [];
+  let marketEvidence: Evidence[] = Array.isArray(body?.market_evidence) ? body.market_evidence : [];
+  let contextEvidence: ContextEvidence[] = Array.isArray(body?.context_evidence) ? body.context_evidence : [];
   const idempotencyKey = String(body?.idempotency_key || req.headers.get("Idempotency-Key") || "").trim();
 
-  if (symbols.length < 1 || symbols.length > 20) return json({ error: "invalid_symbols", message: "Provide between 1 and 20 symbols." }, 400);
+  if (symbols.length < 1 || symbols.length > MAX_SYMBOLS || symbols.some((symbol) => !validSymbol(symbol))) return json({ error: "invalid_symbols", message: `Provide between 1 and ${MAX_SYMBOLS} valid symbols.` }, 400);
   if (!isEmail(recipientEmail)) return json({ error: "invalid_recipient" }, 400);
   if (!idempotencyKey || idempotencyKey.length > 100) return json({ error: "idempotency_key_required" }, 400);
   if (marketEvidence.some((item) => !symbols.includes(item.symbol))) return json({ error: "evidence_symbol_mismatch" }, 400);
+
+  const finnhubKey = Deno.env.get("FINNHUB_API_KEY");
+  if (!marketEvidence.length) {
+    if (!finnhubKey) return json({ error: "market_data_not_configured", message: "FINNHUB_API_KEY is not configured in Supabase Secrets." }, 503);
+    try {
+      const recovered = await retrieveFinnhubEvidence(symbols, finnhubKey);
+      marketEvidence = recovered.marketEvidence;
+      contextEvidence = contextEvidence.length ? contextEvidence : recovered.contextEvidence;
+    } catch (error) {
+      return json({ error: "market_data_unavailable", message: error instanceof Error ? error.message : "Finnhub did not return usable evidence." }, 502);
+    }
+  }
+
+  const openaiKey = Deno.env.get("OPENAI_API_KEY");
+  if (!openaiKey) return json({ error: "model_not_configured", message: "OPENAI_API_KEY is not configured in Supabase Secrets." }, 503);
 
   const { data: existing } = await supabase.from("briefing_runs").select("id,status,output").eq("user_id", userData.user.id).eq("idempotency_key", idempotencyKey).maybeSingle();
   if (existing) return json({ error: "duplicate_run", run_id: existing.id, status: existing.status, briefing: existing.output }, 409);
