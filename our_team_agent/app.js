@@ -6,6 +6,9 @@
     AAPL: { company: 'Apple Inc.', price: 278.61, open_price: 276.42, high_price: 280.11, low_price: 275.88, comparison_price: 276.08, percent_change: 0.92, market_status: 'demo_live', copy: 'Price is higher than the previous close. No verified cause was found in the supplied context.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Apple fixture: product and services coverage', url: 'https://finnhub.io/' }] },
     MSFT: { company: 'Microsoft Corp.', price: 492.18, open_price: 490.02, high_price: 494.27, low_price: 488.91, comparison_price: 489.77, percent_change: 0.49, market_status: 'demo_live', copy: 'Price is modestly higher than the previous close. News context is informational only.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Microsoft fixture: business and cloud coverage', url: 'https://finnhub.io/' }] },
     NVDA: { company: 'NVIDIA Corp.', price: 183.42, open_price: 186.10, high_price: 187.33, low_price: 181.25, comparison_price: 185.64, percent_change: -1.20, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
+    AVGO: { company: 'Broadcom Inc.', price: 401.26, open_price: 398.84, high_price: 405.11, low_price: 396.72, comparison_price: 397.58, percent_change: 0.93, market_status: 'demo_live', copy: 'Price is higher than the previous close. No verified cause was found in the supplied context.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Broadcom fixture: semiconductor and infrastructure coverage', url: 'https://finnhub.io/' }] },
+    MU: { company: 'Micron Technology, Inc.', price: 238.47, open_price: 235.91, high_price: 241.08, low_price: 234.66, comparison_price: 236.12, percent_change: 1.00, market_status: 'demo_live', copy: 'Price is higher than the previous close. News context is informational only.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Micron fixture: memory and semiconductor coverage', url: 'https://finnhub.io/' }] },
+    TSLA: { company: 'Tesla, Inc.', price: 446.38, open_price: 449.20, high_price: 453.17, low_price: 441.05, comparison_price: 451.62, percent_change: -1.16, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
   };
   const DEFAULT_STATE = { watchlist: { symbols: [] }, paused: false, runs: [], lessons: [], reports: [] };
   const config = window.STOCKBRIEF_CONFIG || { mode: 'demo' };
@@ -48,8 +51,22 @@
   }
   function persistState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
   function setText(selector, value) { const node = $(selector); if (node) node.textContent = String(value); }
-  function setRunStatus(message) { setText('#run-status', message); setText('#watchlist-message', message); }
+  function setTone(selector, isError) { const node = $(selector); if (node) node.classList.toggle('error-message', Boolean(isError)); }
+  function setWatchlistMessage(message, isError = false) { setText('#watchlist-message', message); setTone('#watchlist-message', isError); }
+  function setRunStatus(message, isError = false) { setText('#run-status', message); setTone('#run-status', isError); setWatchlistMessage(message, isError); }
   function normalizedSymbols() { return symbolsInput.value.split(',').map((value) => value.trim().toUpperCase()).filter(Boolean).slice(0, 20); }
+  function invalidSymbols(symbols) {
+    const malformed = symbols.filter((symbol) => !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(symbol));
+    if (liveMode) return malformed;
+    return Array.from(new Set([...malformed, ...symbols.filter((symbol) => !Object.prototype.hasOwnProperty.call(DEMO_FIXTURES, symbol))]));
+  }
+  function invalidTickerMessage(symbols) { return `One or more tickers are invalid: ${symbols.join(', ')}. Double-check what you've entered.`; }
+  function friendlyReportError(error) {
+    const detail = `${error?.code || ''} ${error?.message || ''}`.toLowerCase();
+    if (detail.includes('invalid_symbols') || detail.includes('market_data_unavailable') || detail.includes('finnhub_invalid_quote') || detail.includes('unsupported')) return 'One or more tickers are invalid. Double-check what you\'ve entered.';
+    if (detail.includes('authentication_required') || detail.includes('invalid_session')) return 'Sign in or continue anonymously before running a report.';
+    return `Report failed safely: ${error?.message || 'check Supabase and provider settings.'}`;
+  }
   function formatDate(value) { return value ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Unavailable'; }
   function formatMoney(value) { if (value === null || value === undefined || value === '') return '—'; const numeric = Number(value); return Number.isFinite(numeric) ? `$${numeric.toFixed(2)}` : '—'; }
   function formatPercent(value) { return Number.isFinite(Number(value)) ? `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(2)}%` : '—'; }
@@ -158,17 +175,25 @@
   async function runLiveReport(symbols, idempotencyKey, scope) {
     if (!client || !currentUser) throw new Error('Sign in or continue anonymously before running a live report.');
     const { data, error } = await client.functions.invoke('run-stockbrief', { body: { symbols, report_scope: scope, idempotency_key: idempotencyKey, market_evidence: [], context_evidence: [] } });
-    if (error) throw error;
+    if (error) {
+      let detail = null;
+      try { detail = await error.context?.clone?.().json(); } catch { /* Keep the SDK error when the response has no JSON body. */ }
+      const enriched = new Error(detail?.message || detail?.error || error.message);
+      enriched.code = detail?.error || error.code;
+      throw enriched;
+    }
     return { ...data, evidenceMode: 'connected' };
   }
 
   async function runReport(scope) {
     if (state.paused) { setRunStatus('Reports are paused by the owner.'); return; }
-    if (!formMatchesSaved()) { watchlistMessage.textContent = 'Save the updated symbols before running a report.'; return; }
-    if (!hasSavedSymbols()) { watchlistMessage.textContent = 'Save at least one ticker first.'; return; }
+    if (!formMatchesSaved()) { setWatchlistMessage('Save the updated symbols before running a report.', true); return; }
+    if (!hasSavedSymbols()) { setWatchlistMessage('Save at least one ticker first.', true); return; }
     const symbols = state.watchlist.symbols.slice();
+    const invalid = invalidSymbols(symbols);
+    if (invalid.length) { setRunStatus(invalidTickerMessage(invalid), true); return; }
     const idempotencyKey = runKeyInput.value.trim() || `SB-${crypto.randomUUID()}`;
-    if (state.runs.some((run) => run.idempotencyKey === idempotencyKey)) { setRunStatus('That report key already exists. Clear it or use a new key.'); return; }
+    if (state.runs.some((run) => run.idempotencyKey === idempotencyKey)) { setRunStatus('That report key already exists. Clear it or use a new key.', true); return; }
     if (!await loadSkillContract()) return;
     setText('#run-status', liveMode && client ? `Loading ${scope === 'previous_close' ? 'previous-close' : 'live'} market data…` : 'Loading labeled market report fixtures…');
     runButton.disabled = true; previousButton.disabled = true;
@@ -182,25 +207,27 @@
       state.runs.push({ runId, idempotencyKey, createdAt: new Date().toISOString(), reportScope: scope, status: packets.length ? 'held_for_review' : (result.status || 'completed'), evidenceMode: result.evidenceMode || 'demo', cards, reviewPackets: packets, reviewPacket: packets[0] || null, statusMessage: packets.length ? `${scope === 'previous_close' ? 'Previous-close' : 'Live'} report loaded with ${packets.length} explanation review item${packets.length === 1 ? '' : 's'}. Market facts are available now.` : `${scope === 'previous_close' ? 'Previous-close' : 'Live'} report loaded for ${symbols.length} symbol${symbols.length === 1 ? '' : 's'}.` });
       state.watchlist = { symbols };
       persistState(); runKeyInput.value = ''; renderState();
-    } catch (error) { setRunStatus(`Report failed safely: ${error.message || 'check Supabase and provider settings.'}`); }
+    } catch (error) { setRunStatus(friendlyReportError(error), true); }
     finally { runButton.disabled = false; previousButton.disabled = false; }
   }
 
   async function saveWatchlist(event) {
     event.preventDefault();
     const symbols = normalizedSymbols();
-    watchlistMessage.textContent = '';
-    if (!symbols.length) { watchlistMessage.textContent = 'Enter at least one ticker before saving.'; return; }
+    setWatchlistMessage('');
+    if (!symbols.length) { setWatchlistMessage('Enter at least one ticker before saving.', true); return; }
+    const invalid = invalidSymbols(symbols);
+    if (invalid.length) { setWatchlistMessage(invalidTickerMessage(invalid), true); return; }
     if (liveMode && client) {
-      if (!currentUser) { watchlistMessage.textContent = 'Sign in or continue anonymously before saving a live watchlist.'; return; }
+      if (!currentUser) { setWatchlistMessage('Sign in or continue anonymously before saving a live watchlist.', true); return; }
       const payload = { user_id: currentUser.id, symbols, is_active: true, updated_at: new Date().toISOString() };
       const { data: existing, error: findError } = await client.from('watchlists').select('id').eq('user_id', currentUser.id).eq('is_active', true).maybeSingle();
-      if (findError) { watchlistMessage.textContent = `Watchlist lookup failed: ${findError.message}`; return; }
+      if (findError) { setWatchlistMessage(`Watchlist lookup failed: ${findError.message}`, true); return; }
       const request = existing?.id ? client.from('watchlists').update(payload).eq('id', existing.id) : client.from('watchlists').insert(payload);
       const { error } = await request;
-      if (error) { watchlistMessage.textContent = `Watchlist save failed: ${error.message}`; return; }
+      if (error) { setWatchlistMessage(`Watchlist save failed: ${error.message}`, true); return; }
     }
-    state.watchlist = { symbols }; persistState(); renderMemory(); watchlistMessage.textContent = `Saved ${symbols.length} ticker${symbols.length === 1 ? '' : 's'}.`;
+    state.watchlist = { symbols }; persistState(); renderMemory(); setWatchlistMessage(`Saved ${symbols.length} ticker${symbols.length === 1 ? '' : 's'}.`);
   }
 
   function openReview() {
@@ -228,10 +255,12 @@
 
   async function scheduleReport() {
     if (!liveMode || !client) { setText('#run-status', 'Email scheduling is available in live mode after account setup.'); return; }
-    if (!currentUser?.email) { setText('#run-status', 'Anonymous sessions can run and download reports, but an account email is required to schedule delivery.'); return; }
+    if (!currentUser?.email) { setRunStatus('Log in with an account email to send scheduled reports. Anonymous sessions cannot schedule email.', true); return; }
     const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'schedule_report', report_scope: 'live', timezone: 'America/Los_Angeles' } });
     if (error) { setText('#run-status', `Schedule failed: ${error.message}`); return; }
-    setText('#run-status', data?.reasons?.includes('email_provider_required_for_delivery') ? `Market-close schedule saved for ${currentUser.email}; an email provider must still be connected for delivery.` : `Market-close report scheduled for ${currentUser.email}.`);
+    if (data?.reasons?.includes('email_provider_required_for_delivery')) setText('#run-status', `Market-close schedule saved for ${currentUser.email}; connect the email provider and scheduler before delivery.`);
+    else if (data?.reasons?.includes('provider_configured_cron_setup_required')) setText('#run-status', `Market-close schedule saved for ${currentUser.email}; the provider is configured, but the Supabase Cron processor still needs to be enabled.`);
+    else setText('#run-status', `Market-close report scheduled for ${currentUser.email}.`);
   }
 
   function resetDemo() { state = cloneDefaultState(); localStorage.removeItem(STORAGE_KEY); runKeyInput.value = ''; renderState(); setText('#run-status', 'Demo memory cleared.'); }
@@ -244,7 +273,7 @@
   async function continueAnonymously() { if (!client) { authMessage.textContent = 'Anonymous sessions are available in live mode.'; return; } authMessage.textContent = 'Starting anonymous session…'; const { error } = await client.auth.signInAnonymously(); await refreshAuth(); authMessage.textContent = error ? `Anonymous sign-in failed: ${error.message}` : 'Anonymous session started.'; }
 
   $('#mode-pill').textContent = liveMode ? 'Live market reports' : 'Demo market reports';
-  $('#watchlist-form').addEventListener('submit', saveWatchlist); symbolsInput.addEventListener('input', () => { watchlistMessage.textContent = ''; });
+  $('#watchlist-form').addEventListener('submit', saveWatchlist); symbolsInput.addEventListener('input', () => { setWatchlistMessage(''); });
   authForm.addEventListener('submit', signIn); createAccountButton.addEventListener('click', createAccount); anonymousButton.addEventListener('click', continueAnonymously); signoutButton.addEventListener('click', async () => { if (client) await client.auth.signOut(); await refreshAuth(); });
   runButton.addEventListener('click', () => runReport('live')); previousButton.addEventListener('click', () => runReport('previous_close')); downloadButton.addEventListener('click', downloadLatest); scheduleButton.addEventListener('click', scheduleReport);
   reviewButton.addEventListener('click', openReview); $('#approve-button').addEventListener('click', () => decideReview('approved')); $('#reject-button').addEventListener('click', () => decideReview('rejected'));
