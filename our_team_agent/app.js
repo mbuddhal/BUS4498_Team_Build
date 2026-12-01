@@ -277,7 +277,12 @@
 
   async function signIn(event) {
     event.preventDefault();
-    if (!client) return;
+    if (!client) {
+      authMessage.textContent = liveMode
+        ? 'Live sign-in is unavailable because the Supabase client is not configured.'
+        : 'Demo mode does not use moderator sign-in. Save a watchlist and run the demo directly.';
+      return;
+    }
     authMessage.textContent = 'Signing in…';
     const { error } = await client.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value });
     authMessage.textContent = error ? `Sign-in failed: ${error.message}` : 'Signed in.';
