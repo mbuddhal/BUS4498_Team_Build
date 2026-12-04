@@ -4,170 +4,229 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="StockBrief watchlist monitoring dashboard" />
-    <title>StockBrief · Live market reports</title>
-    <link rel="stylesheet" href="./styles.css?v=20261203-exception1" />
+    <title>StockBrief: live market reports</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lenis@1.3.30/dist/lenis.css" />
+    <link rel="stylesheet" href="./styles.css?v=20261204-sleek5" />
   </head>
-  <body>
+  <body data-screen="signin">
+    <canvas id="bg-threads" aria-hidden="true"></canvas>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
     <header class="topbar">
-      <a class="brand" href="./" aria-label="StockBrief home">
-        <span class="brand-mark">SB</span>
-        <span><strong>StockBrief</strong><small>quiet market monitoring</small></span>
-      </a>
-      <div class="topbar-meta">
-        <span class="mode-pill" id="mode-pill">Demo + external tool</span>
-        <button class="ghost-button" id="pause-button" type="button" aria-pressed="false">Pause runs</button>
-        <button class="ghost-button" id="reset-button" type="button">Reset demo</button>
+      <div class="topbar-inner container">
+        <a class="brand" href="./" aria-label="StockBrief home">
+          <span class="brand-mark" aria-hidden="true">SB</span>
+          <span class="brand-name">StockBrief</span>
+        </a>
+        <nav class="view-tabs workspace-only" id="view-tabs" aria-label="Workspace views" hidden>
+          <button class="view-tab is-active" id="market-tab" type="button" aria-selected="true">Market</button>
+          <button class="view-tab" id="reviewer-tab" type="button" aria-selected="false">Review</button>
+        </nav>
+        <div class="topbar-meta">
+          <span class="mode-pill" id="mode-pill">Demo</span>
+          <span class="auth-state" id="auth-state">Demo</span>
+          <button class="btn btn--quiet btn--icon workspace-only" id="pause-button" type="button" aria-pressed="false" aria-label="Pause reports">
+            <svg class="icon icon--pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="4" width="4" height="16" rx="1" /><rect x="6" y="4" width="4" height="16" rx="1" /></svg>
+            <svg class="icon icon--play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3" /></svg>
+          </button>
+          <button class="btn btn--quiet btn--icon workspace-only" id="reset-button" type="button" aria-label="Reset demo">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+          </button>
+          <button class="btn btn--quiet btn--icon" id="signout-button" type="button" aria-label="Sign out" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" x2="9" y1="12" y2="12" /></svg>
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="shell">
-      <section class="hero" aria-labelledby="page-title">
-        <div>
-          <p class="eyebrow">Your daily market check, under five minutes</p>
+    <div id="main-content" tabindex="-1">
+      <main class="signin container" id="signin-screen" aria-labelledby="page-title">
+        <section class="signin-intro">
           <h1 id="page-title">A calmer way to follow your watchlist.</h1>
-          <p class="hero-copy">StockBrief collects the evidence you asked it to monitor, explains movement cautiously, and keeps recommendations out of the workflow.</p>
-        </div>
-        <div class="hero-note">
-          <span class="note-icon">i</span>
-          <p><strong>Information, not advice.</strong><br />Every explanation is qualified, time-stamped, and linked to its source.</p>
-        </div>
-      </section>
+          <p class="lead">Daily market briefs. Information, not advice.</p>
+        </section>
 
-      <nav class="view-tabs" id="view-tabs" aria-label="Workspace views" hidden>
-        <button class="view-tab is-active" id="market-tab" type="button" aria-selected="true">Market dashboard</button>
-        <button class="view-tab" id="reviewer-tab" type="button" aria-selected="false">Reviewer console</button>
-      </nav>
-
-      <section class="workspace-grid" id="market-workspace" aria-label="StockBrief workspace">
-        <aside class="control-card card" aria-labelledby="watchlist-title">
-          <div class="auth-box" aria-labelledby="auth-title">
-            <div class="section-heading">
-              <div><p class="eyebrow">Access</p><h2 id="auth-title">Your session</h2></div>
-              <span class="auth-state" id="auth-state">Demo</span>
-            </div>
-            <form id="auth-form">
+        <section class="signin-panel well" aria-labelledby="auth-title">
+          <h2 id="auth-title">Sign in</h2>
+          <form id="auth-form" class="auth-form">
+            <div class="auth-credentials">
               <label for="auth-email">Email</label>
               <input id="auth-email" name="auth-email" type="email" autocomplete="username" />
               <label for="auth-password">Password</label>
               <input id="auth-password" name="auth-password" type="password" autocomplete="current-password" />
-              <button class="secondary-button auth-submit" type="submit">Sign in</button>
-              <button class="text-button auth-create" id="create-account-button" type="button">Create account</button>
-              <button class="text-button auth-anonymous" id="anonymous-button" type="button">Continue anonymously</button>
-              <button class="text-button auth-signout" id="signout-button" type="button" hidden>Sign out</button>
-            </form>
-            <p class="auth-message" id="auth-message">Demo mode is active. Live mode supports account or anonymous sessions.</p>
-          </div>
-          <div class="section-heading">
-            <div><p class="eyebrow">T1 · configuration</p><h2 id="watchlist-title">Active watchlist</h2></div>
-            <span class="status-dot" title="Configuration ready"></span>
-          </div>
-          <p class="muted">Save symbols once, then run a live report or view the previous close.</p>
-          <form id="watchlist-form">
-            <label for="symbols">Symbols</label>
-            <div class="ticker-search">
-              <input id="symbols" name="symbols" value="AAPL, MSFT, NVDA" autocomplete="off" spellcheck="false" aria-describedby="symbols-help" placeholder="Search a ticker, e.g. AAPL" />
-              <div class="ticker-suggestions" id="ticker-suggestions" role="listbox" aria-label="Ticker suggestions" hidden></div>
+              <div class="auth-actions">
+                <button class="btn btn--primary auth-submit" type="submit">Sign in</button>
+                <button class="btn btn--quiet auth-create" id="create-account-button" type="button">Create account</button>
+              </div>
             </div>
-            <p class="field-help" id="symbols-help">Type at least two characters to search Finnhub in live mode. Demo mode uses common-symbol suggestions.</p>
-            <div class="watchlist-actions">
-              <button class="primary-button" type="submit">1. Save watchlist</button>
-              <button class="secondary-button watchlist-run" id="run-button" type="button">2. Run live report</button>
-              <button class="secondary-button watchlist-run" id="previous-button" type="button">View previous close</button>
-            </div>
-            <p class="watchlist-message" id="watchlist-message" role="status" aria-live="polite"></p>
-            <p class="workflow-note">Live mode requires a Supabase session. Anonymous sessions can run and download reports, but cannot schedule email.</p>
+            <p class="auth-or" aria-hidden="true"><span>or</span></p>
+            <button class="btn btn--quiet btn--wide auth-anonymous" id="anonymous-button" type="button">Continue anonymously</button>
           </form>
-          <div class="boundary-box">
-            <strong>What this agent will not do</strong>
-            <ul>
-              <li>Buy, sell, or hold securities</li>
-              <li>Invent missing prices or causes</li>
-              <li>Send to an unvalidated recipient</li>
-            </ul>
-          </div>
-        </aside>
-
-        <section class="briefing-card card" aria-labelledby="briefing-title">
-          <div class="section-heading">
-            <div><p class="eyebrow">Latest run · <span id="run-time">No run yet</span></p><h2 id="briefing-title">Watchlist briefing</h2></div>
-          </div>
-          <div id="run-status" class="run-status" role="status" aria-live="polite">Save a watchlist to begin.</div>
-          <div class="report-actions" aria-label="Report actions">
-            <button class="secondary-button" id="download-button" type="button">Download latest report</button>
-            <button class="secondary-button" id="schedule-button" type="button">Schedule market-close email</button>
-          </div>
-          <p class="workflow-note report-email-note" id="schedule-note">Email delivery is disabled in demo mode. Live scheduling requires Supabase, Resend, and a verified sender.</p>
-          <div id="briefing-list" class="briefing-list"></div>
-          <div class="review-callout" id="review-callout" hidden>
-            <div class="callout-icon">!</div>
-            <div><strong>Possible contributor held</strong><p id="review-reason">The evidence needs a reviewer before a contributing factor is included.</p><p class="review-symbol" id="review-symbol"></p><p id="review-reviewer-note">A designated reviewer is checking this possible contributor. Market facts remain available.</p></div>
-            <button class="text-button" id="review-button" type="button">Open review packet</button>
-          </div>
+          <p class="auth-message" id="auth-message" role="status" aria-live="polite">Demo mode. No sign-in needed.</p>
         </section>
-      </section>
+      </main>
 
-      <section class="reviewer-console" id="reviewer-console" hidden aria-labelledby="reviewer-title">
-        <section class="card reviewer-panel" id="reviewer-panel" aria-labelledby="reviewer-title">
-          <div class="section-heading">
-            <div><p class="eyebrow">T9 · reviewer access</p><h2 id="reviewer-title">Evidence exceptions</h2></div>
-            <button class="text-button" id="reviewer-refresh" type="button">Refresh queue</button>
-          </div>
-          <p class="muted" id="reviewer-status">Only designated reviewers can resolve exceptions. Normal reports continue automatically.</p>
-          <div id="reviewer-queue" class="reviewer-queue"></div>
+      <main class="workspace container" id="workspace" hidden>
+        <h1 class="visually-hidden">StockBrief workspace</h1>
+
+        <section class="desk" id="market-workspace" aria-label="StockBrief workspace">
+          <aside class="rail" aria-labelledby="watchlist-title">
+            <form id="watchlist-form">
+              <h2 id="watchlist-title">Watchlist</h2>
+              <label class="visually-hidden" for="symbols">Symbols</label>
+              <div class="ticker-search">
+                <input id="symbols" name="symbols" value="AAPL, MSFT, NVDA" autocomplete="off" spellcheck="false" placeholder="AAPL, MSFT" />
+                <div class="ticker-suggestions" data-lenis-prevent id="ticker-suggestions" role="listbox" aria-label="Ticker suggestions" hidden></div>
+              </div>
+              <div class="watchlist-actions">
+                <button class="btn btn--primary btn--wide watchlist-run" id="run-button" type="button">Run report</button>
+                <div class="watchlist-secondary">
+                  <button class="btn btn--quiet watchlist-run" id="previous-button" type="button">Previous close</button>
+                  <button class="btn btn--quiet" type="submit">Save</button>
+                </div>
+              </div>
+              <p class="watchlist-message" id="watchlist-message" role="status" aria-live="polite"></p>
+            </form>
+          </aside>
+
+          <section class="briefing" aria-labelledby="briefing-title">
+            <header class="briefing-header">
+              <div class="briefing-title">
+                <h2 id="briefing-title">Briefing</h2>
+                <span class="run-meta num" id="run-time">No run yet</span>
+              </div>
+              <div class="report-actions" aria-label="Report actions">
+                <button class="btn btn--quiet btn--icon" id="download-button" type="button" aria-label="Download latest report">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>
+                </button>
+                <button class="btn btn--quiet btn--icon" id="schedule-button" type="button" aria-label="Schedule market-close email" aria-describedby="schedule-note">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
+                </button>
+              </div>
+            </header>
+            <p class="visually-hidden" id="schedule-note">Email delivery is disabled in demo mode. Live scheduling requires Supabase, Resend, and a verified sender.</p>
+            <div id="run-status" class="run-status" role="status" aria-live="polite">Add tickers to begin.</div>
+
+            <div class="ticker-strip" id="ticker-rail" role="tablist" aria-label="Stock summaries" hidden></div>
+
+            <div class="review-callout" id="review-callout" hidden>
+              <div>
+                <strong>Possible contributor held</strong>
+                <p id="review-reason">The evidence needs a reviewer before a contributing factor is included.</p>
+                <p class="review-symbol visually-hidden" id="review-symbol"></p>
+                <p class="visually-hidden" id="review-reviewer-note">A designated reviewer is checking this possible contributor. Market facts remain available.</p>
+              </div>
+              <button class="btn btn--quiet btn--s" id="review-button" type="button">Open review packet</button>
+            </div>
+
+            <div id="briefing-list" class="briefing-list" role="tabpanel"></div>
+          </section>
         </section>
 
-        <section class="lower-grid">
-          <article class="card compact-card">
-            <p class="eyebrow">Evidence ledger</p>
-            <h2>What changed this run</h2>
-            <div class="ledger-row"><span>Observation window</span><strong id="window-value">Current session</strong></div>
-            <div class="ledger-row"><span>Sources checked</span><strong id="sources-value">Awaiting first run</strong></div>
-            <div class="ledger-row"><span>Freshness rule</span><strong>Current or held for review</strong></div>
-            <div class="ledger-row"><span>Skill contract</span><strong id="skill-status">Loading T6 skill…</strong></div>
-          </article>
-          <article class="card compact-card">
-            <p class="eyebrow">Memory and safeguards</p>
-            <h2>Nothing happens twice</h2>
-            <div class="memory-item"><span class="check">✓</span><span>Run IDs and idempotency keys prevent duplicate briefings.</span></div>
-            <div class="memory-item"><span class="check">✓</span><span id="watchlist-memory">Saved symbols persist across sessions.</span></div>
-            <div class="memory-item"><span class="check">✓</span><span id="lesson-memory">Reviewer lessons are not active yet.</span></div>
-            <div class="memory-item"><span class="check">✓</span><span id="run-memory">Runs remembered across sessions: 0</span></div>
-            <p class="muted" id="memory-status">No active lessons yet.</p>
-          </article>
+        <section class="reviewer-console" id="reviewer-console" hidden aria-labelledby="reviewer-title">
+          <section class="panel reviewer-panel" id="reviewer-panel" aria-labelledby="reviewer-title">
+            <div class="panel-head">
+              <h2 id="reviewer-title">Evidence exceptions</h2>
+              <button class="btn btn--quiet btn--s" id="reviewer-refresh" type="button">Refresh</button>
+            </div>
+            <p class="muted" id="reviewer-status">Only designated reviewers can resolve exceptions. Normal reports continue automatically.</p>
+            <div id="reviewer-queue" class="reviewer-queue"></div>
+          </section>
+
+          <section class="lower-grid">
+            <article class="panel">
+              <h2>Evidence ledger</h2>
+              <dl class="ledger">
+                <div class="ledger-row"><dt>Observation window</dt><dd id="window-value">Current session</dd></div>
+                <div class="ledger-row"><dt>Sources checked</dt><dd id="sources-value">Awaiting first run</dd></div>
+                <div class="ledger-row"><dt>Freshness rule</dt><dd>Current or held for review</dd></div>
+                <div class="ledger-row"><dt>Skill contract</dt><dd id="skill-status">Loading T6 skill…</dd></div>
+              </dl>
+            </article>
+            <article class="panel">
+              <h2>Memory and safeguards</h2>
+              <ul class="memory-list">
+                <li>Run IDs and idempotency keys prevent duplicate briefings.</li>
+                <li id="watchlist-memory">Saved symbols persist across sessions.</li>
+                <li id="lesson-memory">Reviewer lessons are not active yet.</li>
+                <li id="run-memory">Runs remembered across sessions: 0</li>
+              </ul>
+              <p class="muted" id="memory-status">No active lessons yet.</p>
+            </article>
+          </section>
+
+          <section class="panel test-hint" aria-labelledby="test-title">
+            <h2 id="test-title">Test controls</h2>
+            <label for="run-key">Optional idempotency key</label>
+            <input id="run-key" name="run-key" placeholder="case-E1" autocomplete="off" />
+          </section>
         </section>
+      </main>
+    </div>
 
-        <section class="test-hint card compact-card" aria-label="Test controls">
-          <p class="eyebrow">Safe test controls</p>
-          <h2>Repeatable cases</h2>
-          <p class="muted">Use the optional run key to demonstrate duplicate protection. Reset demo clears local memory between cases. Demo fixtures are labeled; live reports show Finnhub market facts and news headlines.</p>
-          <label for="run-key">Optional idempotency key</label>
-          <input id="run-key" name="run-key" placeholder="Example: case-E1" autocomplete="off" />
-        </section>
-      </section>
+    <footer class="footer-note container">StockBrief is an informational market-report prototype. It does not provide buy, sell, or hold directions. Live reports require the configured Supabase workflow.</footer>
 
-      <footer class="footer-note">StockBrief is an informational market-report prototype. It does not provide buy, sell, or hold directions. Live reports require the configured Supabase workflow.</footer>
-    </main>
-
-    <dialog id="review-dialog" aria-labelledby="review-dialog-title">
+    <dialog data-lenis-prevent id="review-dialog" aria-labelledby="review-dialog-title">
       <form method="dialog" class="dialog-card">
-        <button class="close-button" value="cancel" aria-label="Close review packet">×</button>
-        <p class="eyebrow">T9 · human review</p>
-        <h2 id="review-dialog-title">Possible contributor needs review</h2>
+        <button class="close-button" value="cancel" aria-label="Close review packet">Close</button>
+        <h2 id="review-dialog-title">Review contributor</h2>
         <p id="dialog-review-reason">The evidence is missing, conflicting, stale, or not strong enough for a contributor statement.</p>
-        <div class="packet"><span>Run</span><strong id="dialog-run-id">Not started</strong><span>Symbol</span><strong id="dialog-review-symbol">-</strong><span>Exception</span><strong id="dialog-review-type">unsupported_insight</strong><span>Evidence quality</span><strong id="dialog-review-quality">weak</strong></div>
+        <dl class="packet">
+          <div><dt>Run</dt><dd class="num" id="dialog-run-id">Not started</dd></div>
+          <div><dt>Symbol</dt><dd id="dialog-review-symbol">-</dd></div>
+          <div><dt>Exception</dt><dd id="dialog-review-type">unsupported_insight</dd></div>
+          <div><dt>Evidence quality</dt><dd id="dialog-review-quality">weak</dd></div>
+        </dl>
         <div class="dialog-evidence" id="dialog-evidence" aria-label="Review evidence"></div>
         <div class="dialog-actions">
-          <button class="primary-button" id="approve-button" type="button">Include as possible contributor</button>
-          <button class="secondary-button" id="edit-button" type="button">Edit wording</button>
-          <button class="danger-button" id="reject-button" type="button">Remove contributor</button>
-          <button class="secondary-button" id="more-evidence-button" type="button">Request more evidence</button>
-          <button class="text-button" id="report-button" type="button">Report a problem</button>
+          <button class="btn btn--primary btn--wide" id="approve-button" type="button">Include as possible contributor</button>
+          <button class="btn btn--quiet btn--wide" id="edit-button" type="button">Edit wording</button>
+          <button class="btn btn--quiet btn--wide btn--danger" id="reject-button" type="button">Remove contributor</button>
+          <button class="btn btn--quiet btn--wide" id="more-evidence-button" type="button">Request more evidence</button>
+          <button class="btn btn--link" id="report-button" type="button">Report a problem</button>
         </div>
       </form>
     </dialog>
+    <script>
+      /* Starts the sign-in reveal at first paint, before the external scripts below download. */
+      (function () {
+        /* A returning demo visitor goes straight to the workspace instead of seeing sign-in flash by. */
+        try {
+          if (sessionStorage.getItem('stockbrief.demo-entered') === '1' && !/[?&]mode=live/.test(location.search)) {
+            document.body.dataset.screen = 'workspace';
+            document.getElementById('signin-screen').hidden = true;
+            document.getElementById('workspace').hidden = false;
+          }
+        } catch (error) { /* Storage can be blocked; the app decides the screen once it loads. */ }
+        var heading = document.querySelector('.signin-intro h1');
+        if (!heading) return;
+        var words = heading.textContent.trim().split(/\s+/);
+        heading.setAttribute('aria-label', words.join(' '));
+        heading.textContent = '';
+        words.forEach(function (word, index) {
+          var span = document.createElement('span');
+          span.className = 'word'; span.textContent = word; span.style.setProperty('--i', index);
+          span.setAttribute('aria-hidden', 'true');
+          heading.append(span, ' ');
+        });
+        document.querySelectorAll('.signin-intro .lead, .signin-panel').forEach(function (node, index) {
+          node.setAttribute('data-rise', ''); node.style.setProperty('--i', index);
+        });
+        document.documentElement.classList.add('js-motion');
+        var show = function () { document.body.classList.add('is-in'); };
+        requestAnimationFrame(function () { requestAnimationFrame(show); });
+        setTimeout(show, 120);
+      })();
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
     <script src="./config.js" onerror="window.STOCKBRIEF_CONFIG = { mode: 'demo' }"></script>
-    <script src="./market-data.js?v=20261203-exception1"></script>
-    <script src="./app.js?v=20261203-exception1" defer></script>
+    <script src="./market-data.js?v=20261204-sleek5"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.30/dist/lenis.min.js"></script>
+    <script src="./app.js?v=20261204-sleek5" defer></script>
+    <script src="./motion.js?v=20261204-sleek5" defer></script>
   </body>
 </html>
