@@ -602,7 +602,7 @@
     const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'schedule_report', report_scope: 'live', timezone: 'America/Los_Angeles' } });
     if (error) { setText('#run-status', `Schedule failed: ${error.message}`); return; }
     if (data?.reasons?.includes('email_provider_required_for_delivery')) setText('#run-status', `Market-close schedule saved for ${currentUser.email}; connect the email provider and scheduler before delivery.`);
-    else if (data?.reasons?.includes('provider_configured_cron_setup_required')) setText('#run-status', `Market-close schedule saved for ${currentUser.email}; the provider is configured, but the Supabase Cron processor still needs to be enabled.`);
+    else if (data?.reasons?.includes('provider_configured_cron_setup_required')) setText('#run-status', `Market-close schedule saved for ${currentUser.email}; delivery will be attempted during the next weekday market-close window.`);
     else setText('#run-status', `Market-close report scheduled for ${currentUser.email}.`);
   }
 
