@@ -75,13 +75,14 @@
   const tickerSearchCache = new Map();
 
   function cloneDefaultState() { return JSON.parse(JSON.stringify(DEFAULT_STATE)); }
-  function loadState() {
+  function storageKeyFor(userId = null) { return liveMode ? `${STORAGE_KEY}.${userId || 'signed-out'}` : `${STORAGE_KEY}.demo`; }
+  function loadState(storageKey = storageKeyFor()) {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
       return saved ? { ...cloneDefaultState(), ...saved, watchlist: { ...cloneDefaultState().watchlist, ...(saved.watchlist || {}) } } : cloneDefaultState();
     } catch { return cloneDefaultState(); }
   }
-  function persistState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  function persistState() { localStorage.setItem(storageKeyFor(currentUser?.id || null), JSON.stringify(state)); }
   function setText(selector, value) { const node = $(selector); if (node) node.textContent = String(value); }
   function setTone(selector, isError) { const node = $(selector); if (node) node.classList.toggle('error-message', Boolean(isError)); }
   function setWatchlistMessage(message, isError = false) { setText('#watchlist-message', message); setTone('#watchlist-message', isError); }
@@ -615,13 +616,16 @@
     setRunStatus(`Preparing the current report email for ${currentUser.email}…`);
     scheduleButton.disabled = true;
     try {
-      const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'send_report_now', report_scope: 'live', idempotency_key: `SB-EMAIL-${latest.runId}`, timezone: 'America/Los_Angeles' } });
+      const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'send_report_now', run_id: latest.runId, report_scope: latest.reportScope || 'live', idempotency_key: `SB-EMAIL-${latest.runId}`, timezone: 'America/Los_Angeles' } });
       if (error) throw error;
       if (data?.status === 'held_for_review' || data?.reasons?.includes('review_required_before_email')) { setRunStatus('The current report was not emailed because an explanation still needs human review.', true); return; }
       if (data?.status === 'sent') { setRunStatus(`Current market-close report sent to ${currentUser.email}.`); return; }
       setRunStatus(data?.reasons?.join(', ') || 'The email provider did not accept the current report.', true);
     } catch (error) {
-      setRunStatus(`Email failed: ${error.message || 'check the provider settings.'}`, true);
+      let detail = null;
+      try { detail = await error.context?.clone?.().json(); } catch { /* Keep the SDK error when the response has no JSON body. */ }
+      const reason = detail?.reasons?.join(', ') || detail?.message || detail?.error || error.message || 'check the provider settings.';
+      setRunStatus(`Email failed: ${reason}`, true);
     } finally {
       scheduleButton.disabled = false;
     }
@@ -689,10 +693,14 @@
   function enterDemo() { demoEntered = true; sessionStorage.setItem(DEMO_ENTRY_KEY, '1'); showScreen(); $('#main-content')?.focus(); }
   function leaveDemo() { demoEntered = false; sessionStorage.removeItem(DEMO_ENTRY_KEY); showScreen(); }
 
-  function resetDemo() { state = cloneDefaultState(); localStorage.removeItem(STORAGE_KEY); runKeyInput.value = ''; renderState(); setText('#run-status', 'Demo memory cleared.'); }
+  function resetDemo() { state = cloneDefaultState(); localStorage.removeItem(storageKeyFor(currentUser?.id || null)); runKeyInput.value = ''; renderState(); setText('#run-status', 'Demo memory cleared.'); }
   async function refreshAuth() {
     if (!client) { currentUser = null; authState.textContent = liveMode ? 'Unavailable' : 'Demo'; authMessage.textContent = liveMode ? 'Live mode needs Supabase configuration.' : 'Demo mode. No sign-in needed.'; if (!liveMode) anonymousButton.textContent = 'Open demo'; await refreshReviewerAccess(); showScreen(); return; }
-    const { data } = await client.auth.getSession(); currentUser = data.session?.user || null; authState.textContent = currentUser ? (isAnonymous() ? 'Anonymous' : 'Signed in') : 'Signed out'; signoutButton.hidden = !currentUser; createAccountButton.hidden = Boolean(currentUser); anonymousButton.hidden = Boolean(currentUser); authForm.querySelector('.auth-submit').hidden = Boolean(currentUser); authForm.querySelector('#auth-email').disabled = Boolean(currentUser); authForm.querySelector('#auth-password').disabled = Boolean(currentUser); authMessage.textContent = currentUser ? (isAnonymous() ? 'Anonymous session: reports and downloads are available; email scheduling needs an account email.' : `Signed in as ${currentUser.email}.`) : 'Sign in, create an account, or continue anonymously.';
+    const previousUserId = currentUser?.id || null;
+    const { data } = await client.auth.getSession(); currentUser = data.session?.user || null;
+    const nextUserId = currentUser?.id || null;
+    if (previousUserId !== nextUserId) { state = loadState(storageKeyFor(nextUserId)); reviewerQueueState = []; selectedReviewSymbol = null; selectedReviewPacket = null; runKeyInput.value = ''; }
+    authState.textContent = currentUser ? (isAnonymous() ? 'Anonymous' : 'Signed in') : 'Signed out'; signoutButton.hidden = !currentUser; createAccountButton.hidden = Boolean(currentUser); anonymousButton.hidden = Boolean(currentUser); authForm.querySelector('.auth-submit').hidden = Boolean(currentUser); authForm.querySelector('#auth-email').disabled = Boolean(currentUser); authForm.querySelector('#auth-password').disabled = Boolean(currentUser); authMessage.textContent = currentUser ? (isAnonymous() ? 'Anonymous session: reports and downloads are available; email scheduling needs an account email.' : `Signed in as ${currentUser.email}.`) : 'Sign in, create an account, or continue anonymously.';
     showScreen();
     await refreshReviewerAccess();
   }
