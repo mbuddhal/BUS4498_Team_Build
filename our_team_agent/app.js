@@ -518,11 +518,18 @@
 
   function applyServerRunStatus(latest, data) {
     const stored = data?.output || {};
-    if (!Array.isArray(stored.market_evidence) || !Array.isArray(stored.briefing)) return false;
     const symbols = state.watchlist.symbols.length ? state.watchlist.symbols.slice() : latest.cards.map((card) => card.symbol);
     const scope = data.report_scope || latest.reportScope || 'live';
     const result = { ...stored, review_packets: Array.isArray(data.review_packets) ? data.review_packets : [] };
-    const cards = cardsFromResult(result, symbols, scope);
+    const hasPersistedEvidence = Array.isArray(stored.market_evidence) && Array.isArray(stored.briefing);
+    const cards = hasPersistedEvidence
+      ? cardsFromResult(result, symbols, scope)
+      : latest.cards.map((card) => {
+        const packet = result.review_packets.find((item) => item.symbol === card.symbol);
+        if (!packet) return card;
+        const pending = isPendingReviewPacket(packet);
+        return { ...card, held: pending, reviewState: pending ? undefined : packet.decision };
+      });
     const packets = packetsFromResult(result, cards);
     const pending = packets.filter(isPendingReviewPacket);
     latest.reportScope = scope;
