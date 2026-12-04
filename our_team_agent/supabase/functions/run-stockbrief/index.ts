@@ -319,7 +319,9 @@ function formatPercent(value: unknown) {
 function reportEmailContent(result: any, schedule: any) {
   const marketEvidence = Array.isArray(result?.market_evidence) ? result.market_evidence : [];
   const contextEvidence = Array.isArray(result?.context_evidence) ? result.context_evidence : [];
-  const briefing = Array.isArray(result?.briefing) ? result.briefing : [];
+  const briefing = Array.isArray(result?.briefing)
+    ? result.briefing
+    : (Array.isArray(result?.briefing?.briefing) ? result.briefing.briefing : (Array.isArray(result?.output?.briefing) ? result.output.briefing : []));
   const dateLabel = new Intl.DateTimeFormat("en-US", { timeZone: schedule?.timezone || "America/Los_Angeles", dateStyle: "medium" }).format(new Date());
   const subject = `StockBrief market-close report · ${dateLabel}`;
   const rows = marketEvidence.map((item: any) => {
