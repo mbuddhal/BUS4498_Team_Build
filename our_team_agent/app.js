@@ -3,12 +3,12 @@
 
   const STORAGE_KEY = 'stockbrief.market-reports.v1';
   const DEMO_FIXTURES = {
-    AAPL: { company: 'Apple Inc.', price: 278.61, open_price: 276.42, high_price: 280.11, low_price: 275.88, comparison_price: 276.08, percent_change: 0.92, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context may have contributed, but it does not prove a single cause.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Product and services coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Apple fixture: product and services coverage', url: 'https://finnhub.io/' }] },
-    MSFT: { company: 'Microsoft Corp.', price: 492.18, open_price: 490.02, high_price: 494.27, low_price: 488.91, comparison_price: 489.77, percent_change: 0.49, market_status: 'demo_live', copy: 'Price is modestly higher than the previous close. The linked demo context is informational and may have contributed.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Business and cloud coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Microsoft fixture: business and cloud coverage', url: 'https://finnhub.io/' }] },
-    NVDA: { company: 'NVIDIA Corp.', price: 183.42, open_price: 186.10, high_price: 187.33, low_price: 181.25, comparison_price: 185.64, percent_change: -1.20, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
-    AVGO: { company: 'Broadcom Inc.', price: 401.26, open_price: 398.84, high_price: 405.11, low_price: 396.72, comparison_price: 397.58, percent_change: 0.93, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context may have contributed, but it does not prove a single cause.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Semiconductor and infrastructure coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Broadcom fixture: semiconductor and infrastructure coverage', url: 'https://finnhub.io/' }] },
-    MU: { company: 'Micron Technology, Inc.', price: 238.47, open_price: 235.91, high_price: 241.08, low_price: 234.66, comparison_price: 236.12, percent_change: 1.00, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context is informational and may have contributed.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Memory and semiconductor coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Micron fixture: memory and semiconductor coverage', url: 'https://finnhub.io/' }] },
-    TSLA: { company: 'Tesla, Inc.', price: 446.38, open_price: 449.20, high_price: 453.17, low_price: 441.05, comparison_price: 451.62, percent_change: -1.16, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
+    AAPL: { company: 'Apple Inc.', price: 278.61, open_price: 276.42, high_price: 280.11, low_price: 275.88, comparison_price: 276.08, after_hours_price: 279.04, after_hours_percent_change: 0.15, percent_change: 0.92, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context may have contributed, but it does not prove a single cause.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Product and services coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Apple fixture: product and services coverage', url: 'https://finnhub.io/' }] },
+    MSFT: { company: 'Microsoft Corp.', price: 492.18, open_price: 490.02, high_price: 494.27, low_price: 488.91, comparison_price: 489.77, after_hours_price: 491.76, after_hours_percent_change: -0.09, percent_change: 0.49, market_status: 'demo_live', copy: 'Price is modestly higher than the previous close. The linked demo context is informational and may have contributed.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Business and cloud coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Microsoft fixture: business and cloud coverage', url: 'https://finnhub.io/' }] },
+    NVDA: { company: 'NVIDIA Corp.', price: 183.42, open_price: 186.10, high_price: 187.33, low_price: 181.25, comparison_price: 185.64, after_hours_price: 182.97, after_hours_percent_change: -0.25, percent_change: -1.20, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
+    AVGO: { company: 'Broadcom Inc.', price: 401.26, open_price: 398.84, high_price: 405.11, low_price: 396.72, comparison_price: 397.58, after_hours_price: 402.11, after_hours_percent_change: 0.21, percent_change: 0.93, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context may have contributed, but it does not prove a single cause.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Semiconductor and infrastructure coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Broadcom fixture: semiconductor and infrastructure coverage', url: 'https://finnhub.io/' }] },
+    MU: { company: 'Micron Technology, Inc.', price: 238.47, open_price: 235.91, high_price: 241.08, low_price: 234.66, comparison_price: 236.12, after_hours_price: 239.18, after_hours_percent_change: 0.30, percent_change: 1.00, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context is informational and may have contributed.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Memory and semiconductor coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Micron fixture: memory and semiconductor coverage', url: 'https://finnhub.io/' }] },
+    TSLA: { company: 'Tesla, Inc.', price: 446.38, open_price: 449.20, high_price: 453.17, low_price: 441.05, comparison_price: 451.62, after_hours_price: 444.91, after_hours_percent_change: -0.33, percent_change: -1.16, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
   };
   const DEFAULT_STATE = { watchlist: { symbols: [] }, paused: false, runs: [], lessons: [], reports: [] };
   const TICKER_SUGGESTIONS = [
@@ -246,6 +246,15 @@
     block.append(list); container.append(block);
   }
 
+  function factorsFromEvidence(evidence = []) {
+    return (Array.isArray(evidence) ? evidence : []).filter((item) => item?.source_url && (item?.summary || item?.claim)).slice(0, 3).map((item) => ({
+      summary: item.summary || item.claim,
+      source_url: item.source_url || item.url,
+      published_at: item.published_at || '',
+      confidence: 'possible',
+    }));
+  }
+
   function cardStatus(card) {
     return card.reviewState === 'approved' ? 'Approved' : card.reviewState === 'rejected' ? 'Rejected' : card.held ? 'Review' : 'Ready';
   }
@@ -268,7 +277,7 @@
     figure.setAttribute('aria-label', `Day range from ${formatMoney(low)} to ${formatMoney(high)}`);
     const track = makeNode('div', 'range-track');
     track.setAttribute('aria-hidden', 'true');
-    const pins = [['previous', priceValue(card.comparison_price), 'Previous close'], ['current', priceValue(card.price), 'Current / close']].filter(([, value]) => inRange(value));
+    const pins = [['after-hours', priceValue(card.after_hours_price), 'After-hours'], ['current', priceValue(card.price), 'Current / close']].filter(([, value]) => inRange(value));
     pins.forEach(([kind, value, label]) => {
       const pin = makeNode('span', `range-pin range-pin--${kind}`);
       pin.style.setProperty('--at', rangePosition(value, low, high));
@@ -278,7 +287,7 @@
     const scale = makeNode('figcaption', 'range-scale');
     const lowLabel = makeNode('span'); lowLabel.append(makeNode('span', 'range-label', 'Low'), makeNode('span', 'measure', formatMoney(low)));
     const key = makeNode('span', 'range-key');
-    pins.slice().reverse().forEach(([kind]) => key.append(makeNode('span', `range-key-item range-key-item--${kind}`, kind === 'current' ? 'Now' : 'Prev close')));
+    pins.slice().reverse().forEach(([kind]) => key.append(makeNode('span', `range-key-item range-key-item--${kind}`, kind === 'current' ? 'Now' : 'After hours')));
     const highLabel = makeNode('span', 'range-end'); highLabel.append(makeNode('span', 'range-label', 'High'), makeNode('span', 'measure', formatMoney(high)));
     scale.append(lowLabel, key, highLabel);
     figure.append(track, scale);
@@ -303,9 +312,10 @@
     move.setAttribute('aria-label', `Change ${formatPercent(card.percent_change)}`);
     const stats = makeNode('dl', 'market-stats');
     const known = ([, value]) => value != null && value !== '' && Number.isFinite(Number(value));
-    [['Open', card.open_price], ['Prev close', card.comparison_price]].filter(known).forEach(([label, value]) => {
+    const statsData = [['Open', formatMoney(card.open_price), known(['Open', card.open_price])], ['After-hours', formatMoney(card.after_hours_price), true], ['After-hours %', formatPercent(card.after_hours_percent_change), true]];
+    statsData.filter(([, , include]) => include).forEach(([label, value]) => {
       const item = makeNode('div', 'stat');
-      item.append(makeNode('dt', 'stat-label', label), makeNode('dd', 'measure', formatMoney(value)));
+      item.append(makeNode('dt', 'stat-label', label), makeNode('dd', 'measure', value));
       stats.append(item);
     });
     quote.append(price, move, stats);
@@ -514,7 +524,12 @@
     return symbols.map((symbol) => {
       const market = markets.get(symbol) || {};
       const item = briefing.find((entry) => entry.symbol === symbol) || {};
-      return { symbol, company: market.company || 'Market observation', price: market.price, open_price: market.open_price, high_price: market.high_price, low_price: market.low_price, comparison_price: market.comparison_price, close_price: market.close_price, percent_change: market.percent_change, market_status: market.market_status, observed_at: market.observed_at, source: market.source_name || 'Finnhub Stock API', source_url: market.source_url || null, reportScope: scope, copy: item.explanation || 'No explanation returned.', held: item.support_status === 'held_for_review' || item.review_required === true, contributing_factors: item.contributing_factors || [], review_reason: item.review_reason || null, evidence_quality: item.evidence_quality || null, headlines: contexts.get(symbol) || [], packet_id: packets.get(symbol)?.id || null };
+      const packet = packets.get(symbol);
+      const contributingFactors = Array.isArray(item.contributing_factors) && item.contributing_factors.length
+        ? item.contributing_factors
+        : (!isPendingReviewPacket(packet) ? factorsFromEvidence(packet?.evidence) : []);
+      const sourceNames = [market.source_name || 'Finnhub Stock API', market.after_hours_source_name].filter(Boolean).join(' · ');
+      return { symbol, company: market.company || 'Market observation', price: market.price, open_price: market.open_price, high_price: market.high_price, low_price: market.low_price, comparison_price: market.comparison_price, close_price: market.close_price, after_hours_price: market.after_hours_price, after_hours_percent_change: market.after_hours_percent_change, after_hours_observed_at: market.after_hours_observed_at, after_hours_source_name: market.after_hours_source_name, percent_change: market.percent_change, market_status: market.market_status, observed_at: market.after_hours_observed_at || market.observed_at, source: sourceNames, source_url: market.source_url || null, reportScope: scope, copy: item.explanation || 'No explanation returned.', held: item.support_status === 'held_for_review' || item.review_required === true, contributing_factors: contributingFactors, review_reason: item.review_reason || null, evidence_quality: item.evidence_quality || null, headlines: contexts.get(symbol) || [], packet_id: packet?.id || null };
     });
   }
 
@@ -678,8 +693,8 @@
     const localPacket = packets.find((item) => packet.packetId ? item.packetId === packet.packetId : item === packet || (item.symbol === packet.symbol && isPendingReviewPacket(item))) || (packet.packetId ? null : packet);
     if (localPacket && localPacket !== packet) localPacket.decision = decision;
     const card = latest?.cards?.find((item) => item.symbol === packet.symbol);
-    if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; }
-    else if (card && decision === 'edited') { card.held = false; card.reviewState = 'edited'; card.copy = editedWording; }
+    if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; if (!card.contributing_factors?.length) card.contributing_factors = factorsFromEvidence(packet.evidence); }
+    else if (card && decision === 'edited') { card.held = false; card.reviewState = 'edited'; card.copy = editedWording; if (!card.contributing_factors?.length) card.contributing_factors = factorsFromEvidence(packet.evidence); }
     else if (card && decision === 'rejected') { card.held = false; card.reviewState = 'rejected'; card.copy = 'The market movement is visible, but the available coverage was not strong enough to include a specific contributing factor.'; card.contributing_factors = []; }
     else if (card) card.reviewState = 'needs_more_evidence';
     const nextPacket = decision === 'needs_more_evidence' ? null : selectedReviewGroup?.packets.find((item) => item !== packet && isPendingReviewPacket(item));
@@ -699,7 +714,7 @@
   function downloadLatest() {
     const latest = state.runs.at(-1); if (!latest) { setText('#run-status', 'Run a report before downloading.'); return; }
     const lines = [`StockBrief report · ${latest.reportScope === 'previous_close' ? 'Previous close' : 'Live session'}`, `Run: ${latest.runId}`, `Created: ${formatDate(latest.createdAt)}`, ''];
-    latest.cards.forEach((card) => { lines.push(`${card.symbol} · ${card.company || 'Market observation'}`, `Current / close: ${formatMoney(card.price)}`, `Open: ${formatMoney(card.open_price)}`, `Day high: ${formatMoney(card.high_price)}`, `Day low: ${formatMoney(card.low_price)}`, `Previous close: ${formatMoney(card.comparison_price)}`, `Change: ${formatPercent(card.percent_change)}`, `Explanation: ${card.copy || 'None'}`, 'Possible contributing factors:', ...(card.contributing_factors || []).map((factor) => `- ${factor.summary || factor.claim} ${factor.source_url || factor.url || ''}`), 'Headlines:', ...(card.headlines || []).map((item) => `- ${item.headline || item.claim} ${item.url || item.source_url || ''}`), ''); });
+    latest.cards.forEach((card) => { lines.push(`${card.symbol} · ${card.company || 'Market observation'}`, `Current / close: ${formatMoney(card.price)}`, `Open: ${formatMoney(card.open_price)}`, `Day high: ${formatMoney(card.high_price)}`, `Day low: ${formatMoney(card.low_price)}`, `After-hours: ${formatMoney(card.after_hours_price)} (${formatPercent(card.after_hours_percent_change)})`, `Change: ${formatPercent(card.percent_change)}`, `Explanation: ${card.copy || 'None'}`, 'Possible contributing factors:', ...(card.contributing_factors || []).map((factor) => `- ${factor.summary || factor.claim} ${factor.source_url || factor.url || ''}`), 'Headlines:', ...(card.headlines || []).map((item) => `- ${item.headline || item.claim} ${item.url || item.source_url || ''}`), ''); });
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${latest.runId}-stockbrief.txt`; link.click(); URL.revokeObjectURL(link.href); setText('#run-status', 'Latest report downloaded.');
   }
 

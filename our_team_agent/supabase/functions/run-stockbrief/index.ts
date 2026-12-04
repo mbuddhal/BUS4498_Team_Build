@@ -6,6 +6,7 @@ const ALLOWED_MODELS = new Set([MODEL, COMPARISON_MODEL]);
 const SKILL_VERSION = "stockbrief-briefing@1.0.0";
 const OPENAI_API_URL = "https://api.openai.com/v1/responses";
 const FINNHUB_API_URL = "https://finnhub.io/api/v1";
+const YAHOO_CHART_API_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const MAX_SYMBOLS = 20;
 const MAX_CONTEXT_ITEMS = 5;
 const REVIEWER_USER_IDS = new Set([
@@ -26,6 +27,10 @@ type Evidence = {
   high_price?: number;
   low_price?: number;
   close_price?: number;
+  after_hours_price?: number | null;
+  after_hours_percent_change?: number | null;
+  after_hours_observed_at?: string | null;
+  after_hours_source_name?: string | null;
   percent_change: number;
   market_status: string;
   report_scope?: "live" | "previous_close";
@@ -68,6 +73,15 @@ function packetEvidenceFor(item: any, contextEvidence: ContextEvidence[]) {
     source_name: context.source_name,
   }));
   return supplied.length ? supplied : direct;
+}
+
+function factorsFromReviewEvidence(evidence: any[]) {
+  return (Array.isArray(evidence) ? evidence : []).filter((item) => item?.source_url && (item?.claim || item?.summary)).slice(0, MAX_CONTEXT_ITEMS).map((item) => ({
+    summary: String(item.summary || item.claim),
+    source_url: String(item.source_url),
+    published_at: item.published_at || "",
+    confidence: "possible",
+  }));
 }
 
 function reviewPacketFor(item: any, runId: string, userId: string, contextEvidence: ContextEvidence[]) {
@@ -179,6 +193,32 @@ async function finnhubJson(path: string, apiKey: string) {
   }
 }
 
+async function yahooAfterHours(symbol: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const url = `${YAHOO_CHART_API_URL}/${encodeURIComponent(symbol)}?range=1d&interval=1m&includePrePost=true`;
+    const response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+    if (!response.ok) return null;
+    const result = (await response.json())?.chart?.result?.[0];
+    const meta = result?.meta || {};
+    const price = Number(meta.postMarketPrice);
+    if (!Number.isFinite(price) || price <= 0) return null;
+    const change = Number(meta.postMarketChangePercent);
+    const observedAt = Number(meta.postMarketTime) > 0 ? new Date(Number(meta.postMarketTime) * 1000).toISOString() : new Date().toISOString();
+    return {
+      price,
+      percent: Number.isFinite(change) ? change : null,
+      observed_at: observedAt,
+      source_name: "Yahoo Finance extended-hours quote",
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function searchFinnhubSymbols(query: string, apiKey: string) {
   const payload = await finnhubJson(`/search?q=${encodeURIComponent(query)}`, apiKey);
   const symbols = Array.isArray(payload?.result) ? payload.result : [];
@@ -227,6 +267,19 @@ async function retrieveFinnhubEvidence(symbols: string[], apiKey: string, report
       source_url: "https://finnhub.io/",
       freshness_seconds: Math.max(0, Math.round((now.getTime() - new Date(observedAt).getTime()) / 1000)),
     };
+
+    if (reportScope === "live") {
+      const afterHours = await yahooAfterHours(symbol);
+      if (afterHours) {
+        market = {
+          ...market,
+          after_hours_price: afterHours.price,
+          after_hours_percent_change: afterHours.percent,
+          after_hours_observed_at: afterHours.observed_at,
+          after_hours_source_name: afterHours.source_name,
+        };
+      }
+    }
 
     if (reportScope === "previous_close") {
       try {
@@ -331,7 +384,7 @@ function reportEmailContent(result: any, schedule: any) {
     const factors = Array.isArray(briefingItem.contributing_factors) ? briefingItem.contributing_factors.slice(0, 3) : [];
     return {
       symbol: item.symbol,
-      facts: `${item.symbol}: current ${formatMoney(item.price)} · open ${formatMoney(item.open_price)} · high ${formatMoney(item.high_price)} · low ${formatMoney(item.low_price)} · change ${formatPercent(item.percent_change)}`,
+      facts: `${item.symbol}: current ${formatMoney(item.price)} · open ${formatMoney(item.open_price)} · high ${formatMoney(item.high_price)} · low ${formatMoney(item.low_price)} · after-hours ${formatMoney(item.after_hours_price)} (${formatPercent(item.after_hours_percent_change)}) · change ${formatPercent(item.percent_change)}`,
       explanation,
       factors,
       headlines,
@@ -709,6 +762,9 @@ async function main(req: Request) {
         reviewedItem.review_required = false;
         reviewedItem.support_status = "supported";
         reviewedItem.review_reason = "";
+        if (decision !== "rejected" && (!Array.isArray(reviewedItem.contributing_factors) || !reviewedItem.contributing_factors.length)) {
+          reviewedItem.contributing_factors = factorsFromReviewEvidence(packet.evidence);
+        }
         if (decision === "edited") reviewedItem.explanation = editedWording;
         if (decision === "rejected") {
           reviewedItem.explanation = "The market movement is visible, but the available coverage was not strong enough to include a specific contributing factor.";
