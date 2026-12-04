@@ -645,6 +645,18 @@ async function main(req: Request) {
     }
     if (!admin) return json(responseEnvelope("failed", ["admin_secret_not_configured"], dryRun, startedAt), 503);
     const reviewer = await isReviewer(admin, userData.user.id);
+    if (action === "run_status") {
+      const runId = String(body?.run_id || "").trim();
+      if (!runId) return json(responseEnvelope("failed", ["run_id_required"], dryRun, startedAt), 400);
+      const { data: run, error: runError } = await admin.from("briefing_runs").select("id,user_id,status,delivery_status,output,created_at,completed_at").eq("id", runId).maybeSingle();
+      if (runError) return json(responseEnvelope("failed", ["run_status_lookup_failed"], dryRun, startedAt), 500);
+      if (!run) return json(responseEnvelope("failed", ["run_not_found"], dryRun, startedAt), 404);
+      if (run.user_id !== userData.user.id && !reviewer) return json(responseEnvelope("failed", ["run_access_denied"], dryRun, startedAt), 403);
+      const { data: packets, error: packetError } = await admin.from("review_packets").select("id,run_id,user_id,symbol,question,evidence,exception_type,evidence_quality,proposed_wording,decision,edited_wording,created_at,decided_at").eq("run_id", run.id).order("created_at", { ascending: true });
+      if (packetError) return json(responseEnvelope("failed", ["run_packets_lookup_failed"], dryRun, startedAt), 500);
+      const output = run.output || {};
+      return json({ ...responseEnvelope(run.status === "completed" ? "approved" : run.status === "held_for_review" ? "held" : "failed", ["run_status_loaded"], dryRun, startedAt), run_id: run.id, run_status: run.status, delivery_status: run.delivery_status, created_at: run.created_at, completed_at: run.completed_at, report_scope: output.report_scope || "live", output, review_packets: packets || [] });
+    }
     if (action === "reviewer_status") {
       if (!reviewer) return json({ ...responseEnvelope("held", ["reviewer_access_not_enabled"], dryRun, startedAt), is_reviewer: false }, 200);
       const { data: reviewerRow } = await admin.from("reviewers").select("display_name,role,is_active").eq("user_id", userData.user.id).maybeSingle();

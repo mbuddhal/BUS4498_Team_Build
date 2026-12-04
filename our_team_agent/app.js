@@ -71,6 +71,7 @@
   let reviewerAccess = false;
   let reviewerQueueState = [];
   let activeView = 'market';
+  let refreshingRun = false;
   let tickerSearchTimer = null;
   let tickerSearchRequest = 0;
   const tickerSearchCache = new Map();
@@ -511,6 +512,42 @@
     });
   }
 
+  function packetsFromResult(result, cards) {
+    return result.review_packets?.length ? result.review_packets.map((packet) => ({ packetId: packet.id || packet.packetId || null, symbol: packet.symbol, reason: packet.question || packet.reason || 'The available evidence needs a reviewer before a contributing factor is included.', exceptionType: packet.exception_type || packet.exceptionType || 'unsupported_insight', evidenceQuality: packet.evidence_quality || packet.evidenceQuality || 'weak', evidence: packet.evidence || [], proposedWording: packet.proposed_wording || packet.proposedWording || '', decision: packet.decision || null })) : cards.filter((card) => card.held).map((card) => ({ packetId: card.packet_id || null, symbol: card.symbol, reason: card.review_reason || 'The available evidence needs a reviewer before a contributing factor is included.', exceptionType: 'unsupported_insight', evidenceQuality: card.evidence_quality || 'weak', evidence: card.contributing_factors || [], proposedWording: card.copy || '', decision: null }));
+  }
+
+  function applyServerRunStatus(latest, data) {
+    const stored = data?.output || {};
+    if (!Array.isArray(stored.market_evidence) || !Array.isArray(stored.briefing)) return false;
+    const symbols = state.watchlist.symbols.length ? state.watchlist.symbols.slice() : latest.cards.map((card) => card.symbol);
+    const scope = data.report_scope || latest.reportScope || 'live';
+    const result = { ...stored, review_packets: Array.isArray(data.review_packets) ? data.review_packets : [] };
+    const cards = cardsFromResult(result, symbols, scope);
+    const packets = packetsFromResult(result, cards);
+    const pending = packets.filter(isPendingReviewPacket);
+    latest.reportScope = scope;
+    latest.cards = cards;
+    latest.reviewPackets = packets;
+    latest.reviewPacket = packets[0] || null;
+    latest.status = data.run_status || latest.status;
+    latest.statusMessage = `${scope === 'previous_close' ? 'Previous close: ' : ''}${symbols.length} ticker${symbols.length === 1 ? '' : 's'}.${pending.length ? ` ${pending.length} need${pending.length === 1 ? 's' : ''} review.` : latest.status === 'completed' ? ' All evidence exceptions are resolved.' : ''}`;
+    return true;
+  }
+
+  async function refreshLatestRun() {
+    if (refreshingRun || !liveMode || !client || !currentUser || isAnonymous()) return false;
+    const latest = state.runs.at(-1);
+    if (!latest?.runId) return false;
+    refreshingRun = true;
+    try {
+      const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'run_status', run_id: latest.runId } });
+      if (error || !data || data.run_status === 'failed') return false;
+      if (!applyServerRunStatus(latest, data)) return false;
+      persistState(); renderState();
+      return true;
+    } finally { refreshingRun = false; }
+  }
+
   async function runLiveReport(symbols, idempotencyKey, scope) {
     if (!client || !currentUser) throw new Error('Sign in or continue anonymously before running a live report.');
     const { data, error } = await client.functions.invoke('run-stockbrief', { body: { symbols, report_scope: scope, idempotency_key: idempotencyKey, market_evidence: [], context_evidence: [] } });
@@ -541,7 +578,7 @@
       if (liveMode && client) result = await runLiveReport(symbols, idempotencyKey, scope);
       else result = { status: 'completed', evidenceMode: 'demo', cards: fixtureCards(symbols, scope) };
       const cards = result.cards || cardsFromResult(result, symbols, scope);
-      const packets = result.review_packets?.length ? result.review_packets.map((packet) => ({ packetId: packet.id || null, symbol: packet.symbol, reason: packet.question || packet.reason || 'The available evidence needs a reviewer before a contributing factor is included.', exceptionType: packet.exception_type || 'unsupported_insight', evidenceQuality: packet.evidence_quality || 'weak', evidence: packet.evidence || [], proposedWording: packet.proposed_wording || '', decision: packet.decision || null })) : cards.filter((card) => card.held).map((card) => ({ packetId: card.packet_id || null, symbol: card.symbol, reason: card.review_reason || 'The available evidence needs a reviewer before a contributing factor is included.', exceptionType: 'unsupported_insight', evidenceQuality: card.evidence_quality || 'weak', evidence: card.contributing_factors || [], proposedWording: card.copy || '', decision: null }));
+      const packets = packetsFromResult(result, cards);
       const runId = result.run_id || `SB-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${String(state.runs.length + 1).padStart(3, '0')}`;
       state.runs.push({ runId, idempotencyKey, createdAt: new Date().toISOString(), reportScope: scope, status: packets.length ? 'held_for_review' : (result.status || 'completed'), evidenceMode: result.evidenceMode || 'demo', cards, reviewPackets: packets, reviewPacket: packets[0] || null, statusMessage: `${scope === 'previous_close' ? 'Previous close: ' : ''}${symbols.length} ticker${symbols.length === 1 ? '' : 's'}.${packets.length ? ` ${packets.length} need${packets.length === 1 ? 's' : ''} review.` : ''}` });
       state.watchlist = { symbols };
@@ -666,6 +703,7 @@
   async function emailCurrentReport() {
     if (!liveMode || !client) { setText('#run-status', 'Email delivery is available in live mode after account setup.'); return; }
     if (!currentUser?.email) { setRunStatus('Log in with an account email to email the current report. Anonymous sessions cannot send email.', true); return; }
+    await refreshLatestRun();
     const latest = state.runs.at(-1);
     if (!latest) { setRunStatus('Run a report before emailing the current report.', true); return; }
     setRunStatus(`Preparing the current report email for ${currentUser.email}…`);
@@ -757,10 +795,11 @@
     const previousUserId = currentUser?.id || null;
     const { data } = await client.auth.getSession(); currentUser = data.session?.user || null;
     const nextUserId = currentUser?.id || null;
-    if (previousUserId !== nextUserId) { state = loadState(storageKeyFor(nextUserId)); reviewerQueueState = []; selectedReviewSymbol = null; selectedReviewPacket = null; runKeyInput.value = ''; }
+    if (previousUserId !== nextUserId) { state = loadState(storageKeyFor(nextUserId)); reviewerQueueState = []; selectedReviewSymbol = null; selectedReviewPacket = null; runKeyInput.value = ''; renderState(); }
     authState.textContent = currentUser ? (isAnonymous() ? 'Anonymous' : 'Signed in') : 'Signed out'; signoutButton.hidden = !currentUser; createAccountButton.hidden = Boolean(currentUser); anonymousButton.hidden = Boolean(currentUser); authForm.querySelector('.auth-submit').hidden = Boolean(currentUser); authForm.querySelector('#auth-email').disabled = Boolean(currentUser); authForm.querySelector('#auth-password').disabled = Boolean(currentUser); authMessage.textContent = currentUser ? (isAnonymous() ? 'Anonymous session: reports and downloads are available; email scheduling needs an account email.' : `Signed in as ${currentUser.email}.`) : 'Sign in, create an account, or continue anonymously.';
     showScreen();
     await refreshReviewerAccess();
+    await refreshLatestRun();
   }
   async function signIn(event) { event.preventDefault(); if (!client) { authMessage.textContent = 'Demo mode does not require sign-in.'; return; } authMessage.textContent = 'Signing in…'; const { error } = await client.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value }); await refreshAuth(); if (error) authMessage.textContent = `Sign-in failed: ${error.message}`; else authMessage.textContent = 'Signed in.'; }
   async function createAccount() { if (!client) { authMessage.textContent = 'Create an account in live mode.'; return; } const email = $('#auth-email').value.trim(); const password = $('#auth-password').value; if (!email || !password) { authMessage.textContent = 'Enter an email and password first.'; return; } const { data, error } = await client.auth.signUp({ email, password }); await refreshAuth(); authMessage.textContent = error ? `Account creation failed: ${error.message}` : (data.session ? 'Account created and signed in.' : 'Account created. Check your email if confirmation is required.'); }
@@ -796,5 +835,7 @@
     state.paused = nextPaused; persistState(); renderState(); setText('#run-status', state.paused ? 'Reports are paused.' : 'Reports are resumed.');
   }); resetButton.addEventListener('click', resetDemo);
   if (client) client.auth.onAuthStateChange(() => refreshAuth());
+  window.addEventListener('focus', () => { void refreshLatestRun(); });
+  window.setInterval(() => { void refreshLatestRun(); }, 15000);
   setText('#window-value', `Current session, ${new Date().toLocaleString([], { timeZoneName: 'short' })}`); renderState(); refreshAuth(); loadSkillContract();
 })();
