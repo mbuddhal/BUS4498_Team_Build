@@ -139,6 +139,9 @@ body[data-mode="demo"] .auth-anonymous { background: var(--color-accent); border
 .briefing-title { display: flex; align-items: baseline; gap: var(--space-sm); flex-wrap: wrap; }
 .run-meta { color: var(--color-muted); font-size: var(--text-xs); }
 .report-actions { display: flex; gap: var(--space-2xs); }
+.email-action-group { display: flex; align-items: center; gap: var(--space-2xs); }
+.email-action-select { max-width: 220px; min-height: var(--control-h); padding: 0 var(--space-xs); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink); font: 500 var(--text-sm)/1 var(--font-body); }
+.email-action-select:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .run-status { margin-top: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); line-height: 1.5; }
 
 /* Ticker tabs with a sliding selection */

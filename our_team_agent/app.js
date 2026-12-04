@@ -34,6 +34,7 @@
   const previousButton = $('#previous-button');
   const downloadButton = $('#download-button');
   const scheduleButton = $('#schedule-button');
+  const emailActionSelect = $('#email-action-select');
   const reviewDialog = $('#review-dialog');
   const reviewButton = $('#review-button');
   const viewTabs = $('#view-tabs');
@@ -606,6 +607,31 @@
     else setText('#run-status', `Market-close report scheduled for ${currentUser.email}.`);
   }
 
+  async function emailCurrentReport() {
+    if (!liveMode || !client) { setText('#run-status', 'Email delivery is available in live mode after account setup.'); return; }
+    if (!currentUser?.email) { setRunStatus('Log in with an account email to email the current report. Anonymous sessions cannot send email.', true); return; }
+    const latest = state.runs.at(-1);
+    if (!latest) { setRunStatus('Run a report before emailing the current report.', true); return; }
+    setRunStatus(`Preparing the current report email for ${currentUser.email}…`);
+    scheduleButton.disabled = true;
+    try {
+      const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'send_report_now', report_scope: 'live', idempotency_key: `SB-EMAIL-${latest.runId}`, timezone: 'America/Los_Angeles' } });
+      if (error) throw error;
+      if (data?.status === 'held_for_review' || data?.reasons?.includes('review_required_before_email')) { setRunStatus('The current report was not emailed because an explanation still needs human review.', true); return; }
+      if (data?.status === 'sent') { setRunStatus(`Current market-close report sent to ${currentUser.email}.`); return; }
+      setRunStatus(data?.reasons?.join(', ') || 'The email provider did not accept the current report.', true);
+    } catch (error) {
+      setRunStatus(`Email failed: ${error.message || 'check the provider settings.'}`, true);
+    } finally {
+      scheduleButton.disabled = false;
+    }
+  }
+
+  function handleEmailAction() {
+    if (emailActionSelect?.value === 'email_current') return emailCurrentReport();
+    return scheduleReport();
+  }
+
   function renderReviewerQueue() {
     if (!reviewerQueue) return;
     reviewerQueue.replaceChildren();
@@ -679,7 +705,8 @@
   reviewerTab?.addEventListener('click', () => setActiveView('reviewer'));
   $('#watchlist-form').addEventListener('submit', saveWatchlist); symbolsInput.addEventListener('input', () => { setWatchlistMessage(''); renderTickerSuggestions(); }); symbolsInput.addEventListener('focus', renderTickerSuggestions); symbolsInput.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideTickerSuggestions(); }); symbolsInput.addEventListener('blur', () => setTimeout(hideTickerSuggestions, 120));
   authForm.addEventListener('submit', signIn); createAccountButton.addEventListener('click', createAccount); anonymousButton.addEventListener('click', continueAnonymously); signoutButton.addEventListener('click', async () => { if (client) await client.auth.signOut(); else leaveDemo(); await refreshAuth(); });
-  runButton.addEventListener('click', () => runReport('live')); previousButton.addEventListener('click', () => runReport('previous_close')); downloadButton.addEventListener('click', downloadLatest); scheduleButton.addEventListener('click', scheduleReport);
+  emailActionSelect?.addEventListener('change', () => { scheduleButton.setAttribute('aria-label', emailActionSelect.value === 'email_current' ? 'Email current report now' : 'Schedule next market-close report'); });
+  runButton.addEventListener('click', () => runReport('live')); previousButton.addEventListener('click', () => runReport('previous_close')); downloadButton.addEventListener('click', downloadLatest); scheduleButton.addEventListener('click', handleEmailAction);
   reviewButton.addEventListener('click', openReview); $('#approve-button').addEventListener('click', () => decideReview('approved')); $('#edit-button').addEventListener('click', () => decideReview('edited')); $('#reject-button').addEventListener('click', () => decideReview('rejected')); $('#more-evidence-button').addEventListener('click', () => decideReview('needs_more_evidence')); reviewerRefresh?.addEventListener('click', loadReviewerQueue);
   $('#report-button').addEventListener('click', async () => {
     const latest = state.runs.at(-1);

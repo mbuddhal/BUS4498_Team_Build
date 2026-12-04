@@ -129,7 +129,7 @@ function createAdminClient(supabaseUrl: string) {
 
 function responseEnvelope(status: string, reasons: string[], dryRun: boolean, startedAt: number, usage = { model: MODEL, input_tokens: 0, output_tokens: 0 }) {
   return {
-    ok: status === "approved" || status === "held" || status === "scheduled" || status === "processed",
+    ok: status === "approved" || status === "held" || status === "scheduled" || status === "processed" || status === "sent",
     status,
     reasons,
     dry_run: dryRun,
@@ -360,6 +360,34 @@ async function sendResendEmail(to: string, content: { subject: string; text: str
   if (!response.ok) throw new Error(`resend_${response.status}`);
   if (!body?.id) throw new Error("resend_missing_message_id");
   return { provider: "resend", message_id: String(body.id), status: "accepted" };
+}
+
+async function sendImmediateReport(admin: any, supabaseUrl: string, userId: string, email: string, body: any, startedAt: number) {
+  const serviceKey = serviceRoleKey();
+  if (!admin || !serviceKey) return json(responseEnvelope("failed", ["admin_secret_not_configured"], false, startedAt), 503);
+  const { data: watchlist, error: watchlistError } = await admin.from("watchlists").select("id,symbols,is_active,paused").eq("user_id", userId).eq("is_active", true).maybeSingle();
+  if (watchlistError || !watchlist?.is_active || watchlist.paused || !Array.isArray(watchlist.symbols) || !watchlist.symbols.length) return json(responseEnvelope("failed", ["watchlist_unavailable"], false, startedAt), 400);
+  const idempotencyKey = String(body?.idempotency_key || "").trim();
+  if (!idempotencyKey || idempotencyKey.length > 100) return json(responseEnvelope("failed", ["idempotency_key_required"], false, startedAt), 400);
+  const { data: existingRun } = await admin.from("briefing_runs").select("id,status,delivery_status").eq("user_id", userId).eq("idempotency_key", idempotencyKey).maybeSingle();
+  if (existingRun?.delivery_status === "accepted") return json({ ...responseEnvelope("sent", ["report_already_sent"], false, startedAt), sent: true, run_id: existingRun.id, recipient_email: email });
+  const reportScope = body?.report_scope === "previous_close" ? "previous_close" : "live";
+  const response = await fetch(`${supabaseUrl}/functions/v1/run-stockbrief`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${serviceKey}`, "X-StockBrief-Cron-Secret": Deno.env.get("STOCKBRIEF_CRON_SECRET") || "", "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "briefing", internal_schedule: true, internal_user_id: userId, internal_user_email: email, symbols: watchlist.symbols, report_scope: reportScope, idempotency_key: idempotencyKey }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result?.error || result?.status === "failed") return json(responseEnvelope("failed", [String(result?.error || result?.reasons?.[0] || `briefing_${response.status}`)], false, startedAt), 502);
+  if (result?.status === "held_for_review") return json({ ...responseEnvelope("held", ["review_required_before_email"], false, startedAt), run_id: result.run_id, recipient_email: email });
+  try {
+    const delivery = await sendResendEmail(email, reportEmailContent(result, { timezone: String(body?.timezone || "America/Los_Angeles") }));
+    await admin.from("briefing_runs").update({ delivery_status: "accepted" }).eq("id", result.run_id).eq("user_id", userId);
+    return json({ ...responseEnvelope("sent", ["report_email_accepted"], false, startedAt), sent: true, run_id: result.run_id, recipient_email: email, delivery });
+  } catch (error) {
+    const reason = String(error instanceof Error ? error.message : "email_delivery_failed").slice(0, 500);
+    return json(responseEnvelope("failed", [reason], false, startedAt), 502);
+  }
 }
 
 function cronSecretMatches(req: Request) {
@@ -600,6 +628,12 @@ async function main(req: Request) {
       if (error) return json(responseEnvelope("failed", ["schedule_save_failed"], dryRun, startedAt), 500);
       const providerReady = Boolean(Deno.env.get("RESEND_API_KEY") && Deno.env.get("RESEND_FROM_EMAIL") && Deno.env.get("STOCKBRIEF_CRON_SECRET"));
       return json({ ...responseEnvelope("scheduled", ["market_close_schedule_saved", providerReady ? "provider_configured_cron_setup_required" : "email_provider_required_for_delivery"], dryRun, startedAt), scheduled: true, schedule: data });
+    }
+    if (action === "send_report_now") {
+      const email = String(userData.user.email || "").trim();
+      if (!isEmail(email)) return json(responseEnvelope("failed", ["email_required_for_scheduling"], dryRun, startedAt), 403);
+      if (dryRun) return json({ ...responseEnvelope("sent", ["dry_run_no_write"], true, startedAt), sent: false, recipient_email: email });
+      return sendImmediateReport(admin, supabaseUrl, userData.user.id, email, body, startedAt);
     }
     if (!admin) return json(responseEnvelope("failed", ["admin_secret_not_configured"], dryRun, startedAt), 503);
     const reviewer = await isReviewer(admin, userData.user.id);

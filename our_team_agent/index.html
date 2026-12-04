@@ -103,9 +103,16 @@
                 <button class="btn btn--quiet btn--icon" id="download-button" type="button" aria-label="Download latest report">
                   <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>
                 </button>
-                <button class="btn btn--quiet btn--icon" id="schedule-button" type="button" aria-label="Schedule market-close email" aria-describedby="schedule-note">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
-                </button>
+                <div class="email-action-group">
+                  <label class="visually-hidden" for="email-action-select">Email report action</label>
+                  <select class="email-action-select" id="email-action-select" aria-describedby="schedule-note">
+                    <option value="schedule_next">Schedule next market-close report</option>
+                    <option value="email_current">Email current report now</option>
+                  </select>
+                  <button class="btn btn--quiet btn--icon" id="schedule-button" type="button" aria-label="Schedule next market-close report" aria-describedby="schedule-note">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
+                  </button>
+                </div>
               </div>
             </header>
             <p class="visually-hidden" id="schedule-note">Email delivery is disabled in demo mode. Live scheduling requires Supabase, Resend, and a verified sender.</p>
@@ -226,7 +233,7 @@
     <script src="./config.js" onerror="window.STOCKBRIEF_CONFIG = { mode: 'demo' }"></script>
     <script src="./market-data.js?v=20261204-sleek5"></script>
     <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.30/dist/lenis.min.js"></script>
-    <script src="./app.js?v=20261204-sleek5" defer></script>
+    <script src="./app.js?v=20261204-sleek6" defer></script>
     <script src="./motion.js?v=20261204-sleek5" defer></script>
   </body>
 </html>
