@@ -225,7 +225,9 @@ body[data-input="keyboard"] .briefing-row, body[data-input="keyboard"] .range-pi
 .review-queue-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2xs) var(--space-md); align-items: center; padding-block: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
 .review-queue-title { display: flex; gap: var(--space-sm); align-items: baseline; }
 .review-queue-title strong { font: 500 var(--text-md)/1.2 var(--font-outlier); color: var(--color-warn); }
+.review-queue-count { padding: var(--space-2xs) var(--space-xs); border: var(--rule-hair) solid var(--color-warn-line); border-radius: var(--radius-pill); color: var(--color-warn); font-size: var(--text-xs); white-space: nowrap; }
 .review-queue-title span { color: var(--color-muted); font-size: var(--text-sm); }
+.review-queue-title .review-queue-count { color: var(--color-warn); font-size: var(--text-xs); }
 .review-queue-item p { margin: 0; grid-column: 1; }
 .review-queue-item .text-button { grid-column: 2; grid-row: 1 / span 2; }
 .text-button, .close-button { min-height: 36px; padding: 0 var(--space-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); background: transparent; color: var(--color-ink); font: 500 var(--text-sm)/1 var(--font-body); cursor: pointer; transition: background-color var(--dur-ui) ease, transform var(--dur-press) var(--ease-out); }

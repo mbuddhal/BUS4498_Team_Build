@@ -67,6 +67,7 @@
   let skillContract = null;
   let selectedReviewSymbol = null;
   let selectedReviewPacket = null;
+  let selectedReviewGroup = null;
   let reviewerAccess = false;
   let reviewerQueueState = [];
   let activeView = 'market';
@@ -179,6 +180,40 @@
   function packetFor(symbol) {
     const latest = state.runs.at(-1);
     return (latest?.reviewPackets || []).find((packet) => packet.symbol === symbol);
+  }
+
+  function isPendingReviewPacket(packet) {
+    return !packet?.decision || packet.decision === 'pending' || packet.decision === 'needs_more_evidence';
+  }
+
+  function reviewPacketId(packet) {
+    return packet?.packetId || packet?.id || null;
+  }
+
+  function normalizeReviewPacket(packet) {
+    return {
+      ...packet,
+      packetId: reviewPacketId(packet),
+      reason: packet.reason || packet.question || 'Evidence needs review before a contributing factor is included.',
+      exceptionType: packet.exceptionType || packet.exception_type || 'unsupported_insight',
+      evidenceQuality: packet.evidenceQuality || packet.evidence_quality || 'weak',
+      proposedWording: packet.proposedWording || packet.proposed_wording || '',
+    };
+  }
+
+  function groupReviewPackets(packets = []) {
+    const groups = new Map();
+    packets.filter(isPendingReviewPacket).forEach((packet) => {
+      const symbol = packet.symbol || 'Unknown ticker';
+      if (!groups.has(symbol)) groups.set(symbol, { symbol, packets: [] });
+      groups.get(symbol).packets.push(normalizeReviewPacket(packet));
+    });
+    return Array.from(groups.values()).map((group) => ({
+      ...group,
+      count: group.packets.length,
+      exceptionTypes: [...new Set(group.packets.map((packet) => packet.exceptionType).filter(Boolean))],
+      reasons: [...new Set(group.packets.map((packet) => packet.reason).filter(Boolean))],
+    }));
   }
 
   function makeLink(className, text, href) {
@@ -404,7 +439,7 @@
     const latest = state.runs.at(-1);
     const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
     reviewerQueueState = packets
-      .filter((packet) => !packet.decision || packet.decision === 'needs_more_evidence')
+      .filter(isPendingReviewPacket)
       .map((packet) => ({
         id: packet.packetId || null,
         run_id: latest?.runId || null,
@@ -415,23 +450,27 @@
         proposed_wording: packet.proposedWording || '',
         evidence: packet.evidence || []
       }));
-    setText('#reviewer-status', `${reviewerQueueState.length} pending exception${reviewerQueueState.length === 1 ? '' : 's'}.`);
+    const groupCount = groupReviewPackets(reviewerQueueState).length;
+    setText('#reviewer-status', `${reviewerQueueState.length} pending exception${reviewerQueueState.length === 1 ? '' : 's'} across ${groupCount} ticker${groupCount === 1 ? '' : 's'}.`);
     renderReviewerQueue();
   }
 
   function renderReviewCallout() {
     const latest = state.runs.at(-1);
     const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
-    const pending = packets.filter((packet) => !packet.decision || packet.decision === 'needs_more_evidence');
-    if (!pending.length) { reviewCallout.hidden = true; selectedReviewSymbol = null; return; }
-    const packet = pending.find((item) => item.symbol === displayedSymbol);
-    if (!packet) { reviewCallout.hidden = true; return; }
-    selectedReviewSymbol = packet.symbol;
+    const pending = packets.filter(isPendingReviewPacket);
+    const group = groupReviewPackets(pending).find((item) => item.symbol === displayedSymbol);
+    if (!group) { reviewCallout.hidden = true; selectedReviewSymbol = null; return; }
+    const packet = group.packets[0];
+    selectedReviewSymbol = group.symbol;
     reviewCallout.hidden = false;
-    setText('#review-symbol', packet.symbol);
-    setText('#review-reason', packet.reason || 'The evidence needs a reviewer before a contributing factor is included.');
+    setText('#review-callout strong', group.count > 1 ? 'Ticker review group' : 'Possible contributor held');
+    setText('#review-symbol', group.symbol);
+    setText('#review-reason', group.count > 1
+      ? `${group.symbol} has ${group.count} pending evidence exceptions. ${group.reasons.slice(0, 2).join(' ')}${group.reasons.length > 2 ? ' More details are in the review flow.' : ''}`
+      : packet.reason);
     reviewButton.hidden = !reviewerAccess;
-    reviewButton.textContent = pending.length > 1 ? `Review ${packet.symbol}, ${pending.length} remaining` : `Review ${packet.symbol}`;
+    reviewButton.textContent = group.count > 1 ? `Review ${group.symbol} (${group.count})` : `Review ${group.symbol}`;
     setText('#review-reviewer-note', reviewerAccess ? 'Reviewer action is required only for this exception; market facts remain available.' : 'A designated reviewer is checking this possible contributor. Market facts remain available.');
   }
 
@@ -534,13 +573,14 @@
   function fillReviewDialog(packet, runId) {
     selectedReviewPacket = packet;
     selectedReviewSymbol = packet.symbol;
-    setText('#dialog-run-id', runId || packet.run_id || 'Not started');
-    setText('#dialog-review-symbol', packet.symbol);
-    setText('#dialog-review-reason', packet.reason || packet.question || 'The evidence needs a reviewer before a contributing factor is included.');
-    setText('#dialog-review-type', packet.exceptionType || packet.exception_type || 'unsupported_insight');
-    setText('#dialog-review-quality', packet.evidenceQuality || packet.evidence_quality || 'weak');
+    const displayPacket = normalizeReviewPacket(packet);
+    setText('#dialog-run-id', runId || displayPacket.run_id || 'Not started');
+    setText('#dialog-review-symbol', displayPacket.symbol);
+    setText('#dialog-review-reason', displayPacket.reason);
+    setText('#dialog-review-type', displayPacket.exceptionType);
+    setText('#dialog-review-quality', displayPacket.evidenceQuality);
     dialogEvidence.replaceChildren();
-    const evidence = Array.isArray(packet.evidence) ? packet.evidence : [];
+    const evidence = Array.isArray(displayPacket.evidence) ? displayPacket.evidence : [];
     if (!evidence.length) dialogEvidence.append(makeNode('p', 'muted', 'No qualifying article or evidence record was available.'));
     evidence.slice(0, 5).forEach((item) => {
       const row = makeNode('div', 'evidence-item');
@@ -558,13 +598,22 @@
   function openReview() {
     if (!reviewerAccess) return;
     const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
-    const packet = packets.find((item) => item.symbol === selectedReviewSymbol && (!item.decision || item.decision === 'needs_more_evidence')) || packets.find((item) => !item.decision || item.decision === 'needs_more_evidence'); if (!packet) return;
-    fillReviewDialog(packet, latest.runId);
+    const group = groupReviewPackets(packets).find((item) => item.symbol === selectedReviewSymbol) || groupReviewPackets(packets)[0];
+    if (!group) return;
+    selectedReviewGroup = group;
+    fillReviewDialog(group.packets[0], latest.runId);
+  }
+
+  function openReviewGroup(group) {
+    if (!group?.packets?.length) return;
+    selectedReviewGroup = group;
+    const packet = group.packets[0];
+    fillReviewDialog(packet, packet.run_id);
   }
 
   async function decideReview(decision) {
     if (!reviewerAccess) { setRunStatus('Only Manu and Zoe can resolve evidence exceptions.', true); return; }
-    const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []); const packet = selectedReviewPacket || packets.find((item) => item.symbol === selectedReviewSymbol && (!item.decision || item.decision === 'needs_more_evidence')) || packets.find((item) => !item.decision || item.decision === 'needs_more_evidence'); if (!packet) return;
+    const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []); const packet = selectedReviewPacket || packets.find((item) => item.symbol === selectedReviewSymbol && isPendingReviewPacket(item)) || packets.find(isPendingReviewPacket); if (!packet) return;
     let editedWording = '';
     if (decision === 'edited') {
       editedWording = window.prompt('Edit the possible-contributor wording. Keep it cautious and source-backed:', packet.proposedWording || '')?.trim() || '';
@@ -576,18 +625,24 @@
       if (error) { setText('#run-status', `Review decision failed: ${error.message}`); return; }
     }
     packet.decision = decision; packet.decidedAt = new Date().toISOString(); packet.decidedBy = currentUser?.email || 'demo reviewer'; packet.editedWording = editedWording;
-    const localPacket = packets.find((item) => item.packetId === packet.packetId) || (packet.packetId ? null : packet);
+    const localPacket = packets.find((item) => packet.packetId ? item.packetId === packet.packetId : item === packet || (item.symbol === packet.symbol && isPendingReviewPacket(item))) || (packet.packetId ? null : packet);
+    if (localPacket && localPacket !== packet) localPacket.decision = decision;
     const card = latest?.cards?.find((item) => item.symbol === packet.symbol);
     if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; }
     else if (card && decision === 'edited') { card.held = false; card.reviewState = 'edited'; card.copy = editedWording; }
     else if (card && decision === 'rejected') { card.held = false; card.reviewState = 'rejected'; card.copy = 'The market movement is visible, but the available coverage was not strong enough to include a specific contributing factor.'; card.contributing_factors = []; }
     else if (card) card.reviewState = 'needs_more_evidence';
+    const nextPacket = decision === 'needs_more_evidence' ? null : selectedReviewGroup?.packets.find((item) => item !== packet && isPendingReviewPacket(item));
     if (!latest || !localPacket) {
-      reviewDialog.close(); selectedReviewPacket = null; await loadReviewerQueue(); setText('#run-status', `Review decision recorded: ${decision.replaceAll('_', ' ')}.`); return;
+      await loadReviewerQueue();
+      if (nextPacket) { fillReviewDialog(nextPacket, nextPacket.run_id); setText('#run-status', `Recorded for ${packet.symbol}. Reviewing the next exception for this ticker.`); return; }
+      reviewDialog.close(); selectedReviewPacket = null; selectedReviewGroup = null; setText('#run-status', `Review decision recorded: ${decision.replaceAll('_', ' ')}.`); return;
     }
-    const remaining = packets.filter((item) => !item.decision || item.decision === 'needs_more_evidence').length; latest.status = remaining ? 'held_for_review' : 'completed'; latest.statusMessage = remaining ? `${packet.symbol} needs more evidence. ${remaining} exception${remaining === 1 ? '' : 's'} remain.` : 'All evidence exceptions are resolved. Market facts remain available in the report.';
+    const remaining = packets.filter(isPendingReviewPacket).length; latest.status = remaining ? 'held_for_review' : 'completed'; latest.statusMessage = remaining ? `${packet.symbol} needs more evidence. ${remaining} exception${remaining === 1 ? '' : 's'} remain.` : 'All evidence exceptions are resolved. Market facts remain available in the report.';
     state.lessons.push({ lesson: decision === 'approved' || decision === 'edited' ? 'Use same-day, source-backed factors only with qualified wording.' : 'Do not include this factor without stronger same-day evidence.', active: true, learnedFrom: latest.runId, outcome: decision, createdAt: new Date().toISOString() });
-    selectedReviewSymbol = null; selectedReviewPacket = null; persistState(); renderState(); reviewDialog.close();
+    persistState(); renderState();
+    if (nextPacket) { fillReviewDialog(nextPacket, nextPacket.run_id || latest.runId); setText('#run-status', `Recorded for ${packet.symbol}. Reviewing the next exception for this ticker.`); return; }
+    selectedReviewSymbol = null; selectedReviewPacket = null; selectedReviewGroup = null; reviewDialog.close();
     if (reviewerAccess && liveMode) loadReviewerQueue();
   }
 
@@ -640,13 +695,15 @@
     if (!reviewerQueue) return;
     reviewerQueue.replaceChildren();
     if (!reviewerQueueState.length) { reviewerQueue.append(makeNode('p', 'muted', 'No pending exceptions. Normal reports continue automatically.')); return; }
-    reviewerQueueState.forEach((packet) => {
+    const groups = groupReviewPackets(reviewerQueueState);
+    groups.forEach((group) => {
       const item = makeNode('article', 'review-queue-item');
       const title = makeNode('div', 'review-queue-title');
-      title.append(makeNode('strong', '', packet.symbol), makeNode('span', '', packet.exception_type || 'evidence exception'));
-      const reason = makeNode('p', 'muted', packet.question || 'Evidence needs review before a contributing factor is included.');
-      const button = makeNode('button', 'text-button', 'Review evidence');
-      button.type = 'button'; button.addEventListener('click', () => fillReviewDialog({ ...packet, packetId: packet.id, reason: packet.question, evidenceQuality: packet.evidence_quality, exceptionType: packet.exception_type, proposedWording: packet.proposed_wording }, packet.run_id));
+      title.append(makeNode('strong', '', group.symbol), makeNode('span', 'review-queue-count', `${group.count} pending`), makeNode('span', '', group.exceptionTypes.join(' · ') || 'evidence exception'));
+      const summary = group.reasons.slice(0, 2).join(' ');
+      const reason = makeNode('p', 'muted', summary || 'Evidence needs review before a contributing factor is included.');
+      const button = makeNode('button', 'text-button', `Review ${group.symbol}`);
+      button.type = 'button'; button.setAttribute('aria-label', `Review ${group.count} pending exception${group.count === 1 ? '' : 's'} for ${group.symbol}`); button.addEventListener('click', () => openReviewGroup(group));
       item.append(title, reason, button); reviewerQueue.append(item);
     });
   }
@@ -656,7 +713,8 @@
     const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'review_queue' } });
     if (error) { setText('#reviewer-status', `Reviewer queue unavailable: ${error.message}`); return; }
     reviewerQueueState = Array.isArray(data?.packets) ? data.packets : [];
-    setText('#reviewer-status', `${reviewerQueueState.length} pending exception${reviewerQueueState.length === 1 ? '' : 's'}.`);
+    const groupCount = groupReviewPackets(reviewerQueueState).length;
+    setText('#reviewer-status', `${reviewerQueueState.length} pending exception${reviewerQueueState.length === 1 ? '' : 's'} across ${groupCount} ticker${groupCount === 1 ? '' : 's'}.`);
     renderReviewerQueue();
   }
 
