@@ -223,10 +223,16 @@
     return link;
   }
 
-  function renderFactors(container, factors = []) {
-    if (!Array.isArray(factors) || !factors.length) return;
+  function renderFactors(container, factors = [], held = false) {
     const block = makeNode('section', 'factor-block');
-    block.append(makeNode('h4', '', 'Possible factors'));
+    block.append(makeNode('h4', '', 'Possible contributing factors'));
+    if (!Array.isArray(factors) || !factors.length) {
+      block.append(makeNode('p', 'factor-empty', held
+        ? 'No possible contributing factor is included yet because the available evidence is waiting for human review.'
+        : 'No source-backed possible contributing factor was available for this report window.'));
+      container.append(block);
+      return;
+    }
     const list = makeNode('ul', 'factor-list');
     factors.slice(0, 3).forEach((factor) => {
       const li = makeNode('li');
@@ -320,7 +326,7 @@
     details.setAttribute('aria-label', 'Brief explanation');
     details.append(makeNode('p', '', card.copy || 'No explanation returned.'));
     row.append(details);
-    renderFactors(row, card.contributing_factors);
+    renderFactors(row, card.contributing_factors, card.held);
 
     const news = makeNode('section', 'news-block');
     news.append(makeNode('h4', '', 'Headlines'));

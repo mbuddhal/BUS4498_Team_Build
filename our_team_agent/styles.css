@@ -203,6 +203,7 @@ body[data-input="keyboard"] .briefing-row, body[data-input="keyboard"] .range-pi
 .briefing-copy p { max-width: 60ch; color: var(--color-ink); font-size: var(--text-lg); line-height: 1.5; }
 .factor-list, .news-list { margin: 0; padding: 0; list-style: none; display: grid; }
 .factor-list li { display: grid; gap: var(--space-2xs); padding-block: var(--space-xs); color: var(--color-ink-2); }
+.factor-empty { margin: 0; color: var(--color-muted); font-size: var(--text-sm); line-height: 1.45; }
 .factor-meta { display: flex; gap: var(--space-md); flex-wrap: wrap; font-size: var(--text-sm); }
 .factor-time { color: var(--color-muted); font-size: var(--text-xs); align-self: center; }
 .news-list li { padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule-2); }
