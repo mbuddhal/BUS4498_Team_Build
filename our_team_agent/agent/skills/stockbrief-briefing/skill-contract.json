@@ -2,9 +2,12 @@
   "name": "stockbrief-briefing",
   "version": "1.0.0",
   "task": "T6",
-  "required": ["symbol", "movement", "explanation", "suggestions", "citations", "limitations", "support_status"],
+  "required": ["symbol", "movement", "explanation", "contributing_factors", "suggestions", "citations", "limitations", "support_status", "review_required", "review_reason", "evidence_quality"],
   "allowed_statuses": ["supported", "held_for_review"],
+  "allowed_evidence_quality": ["strong", "mixed", "weak", "missing"],
+  "allowed_exception_types": ["missing_evidence", "conflicting_evidence", "stale_evidence", "timing_mismatch", "low_relevance", "unsupported_language", "unsupported_insight"],
   "prohibited_terms": ["buy", "sell", "hold", "target price", "outperform", "underperform"],
   "human_gate": "held_for_review",
-  "source_policy": "Every factual claim must point to supplied evidence or be labeled as unknown."
+  "source_policy": "Every factual claim must point to supplied evidence or be labeled as unknown.",
+  "review_policy": "Normal facts and neutral summaries continue automatically; only missing, stale, conflicting, weakly relevant, or overconfident contributing-factor wording is held for a designated reviewer."
 }

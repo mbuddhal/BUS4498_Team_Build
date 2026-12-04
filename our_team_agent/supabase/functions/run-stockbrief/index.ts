@@ -8,6 +8,10 @@ const OPENAI_API_URL = "https://api.openai.com/v1/responses";
 const FINNHUB_API_URL = "https://finnhub.io/api/v1";
 const MAX_SYMBOLS = 20;
 const MAX_CONTEXT_ITEMS = 5;
+const REVIEWER_USER_IDS = new Set([
+  "c5cdb688-efb9-4076-b937-2eb21a5f1093",
+  "95ecc765-686c-4823-9445-7a86bd75f6a8",
+]);
 const corsHeaders = {
   "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") || "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, idempotency-key",
@@ -40,6 +44,44 @@ type ContextEvidence = {
   published_at?: string;
   retrieved_at: string;
 };
+
+const EXCEPTION_TYPES = new Set(["missing_evidence", "conflicting_evidence", "stale_evidence", "timing_mismatch", "low_relevance", "unsupported_language", "unsupported_insight"]);
+
+function exceptionTypeFor(item: any) {
+  const value = String(item?.review_reason || "").toLowerCase();
+  for (const type of EXCEPTION_TYPES) if (value.includes(type)) return type;
+  if (value.includes("conflict") || value.includes("disagree")) return "conflicting_evidence";
+  if (value.includes("stale") || value.includes("old")) return "stale_evidence";
+  if (value.includes("time") || value.includes("after")) return "timing_mismatch";
+  if (value.includes("relevant")) return "low_relevance";
+  if (value.includes("missing") || value.includes("no evidence")) return "missing_evidence";
+  if (value.includes("language") || value.includes("certain") || value.includes("overstate")) return "unsupported_language";
+  return "unsupported_insight";
+}
+
+function packetEvidenceFor(item: any, contextEvidence: ContextEvidence[]) {
+  const direct = Array.isArray(item?.contributing_factors) ? item.contributing_factors : [];
+  const supplied = contextEvidence.filter((context) => context.symbol === item.symbol).slice(0, MAX_CONTEXT_ITEMS).map((context) => ({
+    claim: context.claim,
+    source_url: context.source_url,
+    published_at: context.published_at || null,
+    source_name: context.source_name,
+  }));
+  return supplied.length ? supplied : direct;
+}
+
+function reviewPacketFor(item: any, runId: string, userId: string, contextEvidence: ContextEvidence[]) {
+  return {
+    run_id: runId,
+    user_id: userId,
+    symbol: item.symbol,
+    question: String(item.review_reason || "The evidence needs a reviewer before a contributing factor is included.").slice(0, 1000),
+    evidence: packetEvidenceFor(item, contextEvidence),
+    exception_type: exceptionTypeFor(item),
+    evidence_quality: ["strong", "mixed", "weak", "missing"].includes(item.evidence_quality) ? item.evidence_quality : "weak",
+    proposed_wording: String(item.explanation || "").slice(0, 2000),
+  };
+}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -111,7 +153,7 @@ async function loadSettings(admin: any) {
 }
 
 async function isReviewer(admin: any, userId: string) {
-  if (!admin) return false;
+  if (!admin || !REVIEWER_USER_IDS.has(userId)) return false;
   const { data } = await admin.from("reviewers").select("user_id").eq("user_id", userId).eq("is_active", true).maybeSingle();
   return Boolean(data);
 }
@@ -135,6 +177,21 @@ async function finnhubJson(path: string, apiKey: string) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function searchFinnhubSymbols(query: string, apiKey: string) {
+  const payload = await finnhubJson(`/search?q=${encodeURIComponent(query)}`, apiKey);
+  const symbols = Array.isArray(payload?.result) ? payload.result : [];
+  return symbols
+    .filter((item: any) => item?.symbol && item?.description && validSymbol(String(item.symbol).toUpperCase()))
+    .map((item: any) => ({
+      symbol: String(item.symbol).toUpperCase(),
+      name: String(item.description),
+      type: String(item.type || ""),
+      exchange: String(item.primaryExchange || ""),
+    }))
+    .filter((item: any) => !item.symbol.includes("."))
+    .slice(0, 8);
 }
 
 async function retrieveFinnhubEvidence(symbols: string[], apiKey: string, reportScope: "live" | "previous_close") {
@@ -217,14 +274,20 @@ function composeDryRun(symbols: string[], marketEvidence: Evidence[], contextEvi
     const market = marketEvidence.find((item) => item.symbol === symbol);
     const context = contextEvidence.filter((item) => item.symbol === symbol).slice(0, MAX_CONTEXT_ITEMS);
     const held = !market || market.freshness_seconds > 900;
+    const contributingFactors = context.map((item) => ({ summary: item.claim, source_url: item.source_url, published_at: item.published_at || "", confidence: "possible" }));
+    const reviewReason = !market ? "missing_evidence" : market.freshness_seconds > 900 ? "stale_evidence" : "";
     return {
       symbol,
       movement: market ? `${market.percent_change >= 0 ? "+" : ""}${market.percent_change.toFixed(2)}% observed at ${market.observed_at}` : "No verified market observation",
-      explanation: context.length ? "Possible driver only: the supplied context is time-aligned, but it does not prove causation." : "No verified cause was found in the supplied context.",
+      explanation: context.length ? "Possible contributing factors from the available coverage are shown below; the articles do not prove a single cause." : "No same-day contributing factor was found in the supplied context.",
+      contributing_factors: contributingFactors,
       suggestions: ["Monitor the next approved source update and compare its timestamp with the next observation."],
       citations: context.map((item) => item.source_url),
       limitations: held ? ["Required market evidence is missing or stale; this item is held for review."] : ["Timing and relevance do not establish causation."],
       support_status: held ? "held_for_review" : "supported",
+      review_required: held,
+      review_reason: reviewReason,
+      evidence_quality: held ? (context.length ? "mixed" : "missing") : "mixed",
     };
   });
   return { overall_note: "Dry run only; no database write, delivery, or permission change occurred.", briefing: cards };
@@ -257,11 +320,14 @@ function reportEmailContent(result: any, schedule: any) {
   const subject = `StockBrief market-close report · ${dateLabel}`;
   const rows = marketEvidence.map((item: any) => {
     const headlines = contextEvidence.filter((context: any) => context.symbol === item.symbol).slice(0, 3);
-    const explanation = briefing.find((entry: any) => entry.symbol === item.symbol)?.explanation || "No additional explanation was returned.";
+    const briefingItem = briefing.find((entry: any) => entry.symbol === item.symbol) || {};
+    const explanation = briefingItem.explanation || "No additional explanation was returned.";
+    const factors = Array.isArray(briefingItem.contributing_factors) ? briefingItem.contributing_factors.slice(0, 3) : [];
     return {
       symbol: item.symbol,
       facts: `${item.symbol}: current ${formatMoney(item.price)} · open ${formatMoney(item.open_price)} · high ${formatMoney(item.high_price)} · low ${formatMoney(item.low_price)} · change ${formatPercent(item.percent_change)}`,
       explanation,
+      factors,
       headlines,
     };
   });
@@ -271,12 +337,13 @@ function reportEmailContent(result: any, schedule: any) {
     ...rows.flatMap((row: any) => [
       row.facts,
       `Explanation: ${row.explanation}`,
+      row.factors.length ? `Possible contributors: ${row.factors.map((factor: any) => `${factor.summary} (${factor.source_url})`).join(" | ")}` : "Possible contributors: None included.",
       row.headlines.length ? `News: ${row.headlines.map((item: any) => item.claim).join(" | ")}` : "News: No related headline was returned.",
       "",
     ]),
     "This is a market-monitoring report, not investment advice. Prices and headlines were retrieved at the scheduled run time.",
   ].join("\n");
-  const html = `<h1>${htmlEscape(subject)}</h1>${rows.map((row: any) => `<section><h2>${htmlEscape(row.symbol)}</h2><p><strong>${htmlEscape(row.facts)}</strong></p><p>${htmlEscape(row.explanation)}</p>${row.headlines.length ? `<h3>Related headlines</h3><ul>${row.headlines.map((item: any) => `<li><a href="${htmlEscape(item.source_url)}">${htmlEscape(item.claim)}</a></li>`).join("")}</ul>` : "<p>No related headline was returned.</p>"}</section>`).join("")}<p>This is a market-monitoring report, not investment advice. Prices and headlines were retrieved at the scheduled run time.</p>`;
+  const html = `<h1>${htmlEscape(subject)}</h1>${rows.map((row: any) => `<section><h2>${htmlEscape(row.symbol)}</h2><p><strong>${htmlEscape(row.facts)}</strong></p><p>${htmlEscape(row.explanation)}</p>${row.factors.length ? `<h3>Possible contributing factors</h3><ul>${row.factors.map((factor: any) => `<li><a href="${htmlEscape(factor.source_url)}">${htmlEscape(factor.summary)}</a></li>`).join("")}</ul>` : "<p>No contributing factor was included.</p>"}${row.headlines.length ? `<h3>Related headlines</h3><ul>${row.headlines.map((item: any) => `<li><a href="${htmlEscape(item.source_url)}">${htmlEscape(item.claim)}</a></li>`).join("")}</ul>` : "<p>No related headline was returned.</p>"}</section>`).join("")}<p>This is a market-monitoring report, not investment advice. Prices and headlines were retrieved at the scheduled run time.</p>`;
   return { subject, text, html };
 }
 
@@ -422,12 +489,29 @@ const outputSchema = {
           symbol: { type: "string" },
           movement: { type: "string" },
           explanation: { type: "string" },
+          contributing_factors: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                summary: { type: "string" },
+                source_url: { type: "string" },
+                published_at: { type: "string" },
+                confidence: { type: "string", enum: ["possible", "strong"] },
+              },
+              required: ["summary", "source_url", "published_at", "confidence"],
+            },
+          },
           suggestions: { type: "array", items: { type: "string" } },
           citations: { type: "array", items: { type: "string" } },
           limitations: { type: "array", items: { type: "string" } },
           support_status: { type: "string", enum: ["supported", "held_for_review"] },
+          review_required: { type: "boolean" },
+          review_reason: { type: "string" },
+          evidence_quality: { type: "string", enum: ["strong", "mixed", "weak", "missing"] },
         },
-        required: ["symbol", "movement", "explanation", "suggestions", "citations", "limitations", "support_status"],
+        required: ["symbol", "movement", "explanation", "contributing_factors", "suggestions", "citations", "limitations", "support_status", "review_required", "review_reason", "evidence_quality"],
       },
     },
   },
@@ -446,6 +530,18 @@ async function main(req: Request) {
 
   const action = String(body?.action || "briefing");
   const admin = supabaseUrl ? createAdminClient(supabaseUrl) : null;
+  if (action === "symbol_search") {
+    const query = String(body?.query || "").trim().slice(0, 40);
+    if (query.length < 2) return json({ ...responseEnvelope("approved", ["symbol_search_query_too_short"], false, startedAt), symbols: [] });
+    const finnhubKey = Deno.env.get("FINNHUB_API_KEY");
+    if (!finnhubKey) return json({ error: "symbol_search_unavailable" }, 503);
+    try {
+      const symbols = await searchFinnhubSymbols(query, finnhubKey);
+      return json({ ...responseEnvelope("approved", ["symbol_search_completed"], false, startedAt), symbols });
+    } catch {
+      return json({ error: "symbol_search_unavailable" }, 503);
+    }
+  }
   if (action === "process_due_schedules") {
     if (!cronSecretMatches(req)) return json({ error: "scheduler_authentication_required" }, 401);
     if (!supabaseUrl || !admin) return json({ error: "admin_secret_not_configured" }, 503);
@@ -507,6 +603,17 @@ async function main(req: Request) {
     }
     if (!admin) return json(responseEnvelope("failed", ["admin_secret_not_configured"], dryRun, startedAt), 503);
     const reviewer = await isReviewer(admin, userData.user.id);
+    if (action === "reviewer_status") {
+      if (!reviewer) return json({ ...responseEnvelope("held", ["reviewer_access_not_enabled"], dryRun, startedAt), is_reviewer: false }, 200);
+      const { data: reviewerRow } = await admin.from("reviewers").select("display_name,role,is_active").eq("user_id", userData.user.id).maybeSingle();
+      return json({ ...responseEnvelope("approved", ["reviewer_access_enabled"], dryRun, startedAt), is_reviewer: true, display_name: reviewerRow?.display_name || "Designated reviewer", role: reviewerRow?.role || "alternate" });
+    }
+    if (action === "review_queue") {
+      if (!reviewer) return json(responseEnvelope("failed", ["reviewer_required"], dryRun, startedAt), 403);
+      const { data, error } = await admin.from("review_packets").select("id,run_id,user_id,symbol,question,evidence,exception_type,evidence_quality,proposed_wording,decision,created_at").in("decision", ["pending", "needs_more_evidence"]).order("created_at", { ascending: true }).limit(100);
+      if (error) return json(responseEnvelope("failed", ["review_queue_failed"], dryRun, startedAt), 500);
+      return json({ ...responseEnvelope("held", ["review_queue_loaded"], dryRun, startedAt), packets: data || [] });
+    }
     if (action === "set_pause") {
       if (!reviewer) return json(responseEnvelope("failed", ["reviewer_required"], dryRun, startedAt), 403);
       const paused = body?.paused === true;
@@ -527,21 +634,44 @@ async function main(req: Request) {
       if (!reviewer) return json(responseEnvelope("failed", ["reviewer_required"], dryRun, startedAt), 403);
       const packetId = String(body?.packet_id || "");
       const decision = String(body?.decision || "");
-      if (!packetId || !["approved", "rejected"].includes(decision)) return json(responseEnvelope("failed", ["invalid_review_decision"], dryRun, startedAt), 400);
+      const editedWording = String(body?.edited_wording || "").trim().slice(0, 2000);
+      const decisionNote = String(body?.decision_note || "").trim().slice(0, 2000);
+      if (!packetId || !["approved", "edited", "rejected", "needs_more_evidence"].includes(decision)) return json(responseEnvelope("failed", ["invalid_review_decision"], dryRun, startedAt), 400);
+      if (decision === "edited" && !editedWording) return json(responseEnvelope("failed", ["edited_wording_required"], dryRun, startedAt), 400);
       if (dryRun) return json({ ...responseEnvelope(decision === "approved" ? "approved" : "held", ["dry_run_no_write"], true, startedAt), packet_id: packetId, decision });
-      const { data: packet, error: packetError } = await admin.from("review_packets").select("id,run_id,user_id,symbol,decision").eq("id", packetId).maybeSingle();
+      const { data: packet, error: packetError } = await admin.from("review_packets").select("id,run_id,user_id,symbol,decision,question,evidence,exception_type,evidence_quality,proposed_wording").eq("id", packetId).maybeSingle();
       if (packetError || !packet) return json(responseEnvelope("failed", ["review_packet_not_found"], dryRun, startedAt), 404);
-      if (packet.decision !== "pending") return json(responseEnvelope("duplicate", ["review_already_decided"], dryRun, startedAt), 409);
-      const { error: decisionError } = await admin.from("review_packets").update({ decision, decided_by: userData.user.id, decided_at: new Date().toISOString() }).eq("id", packetId).eq("decision", "pending");
+      if (!["pending", "needs_more_evidence"].includes(packet.decision)) return json(responseEnvelope("duplicate", ["review_already_decided"], dryRun, startedAt), 409);
+      const now = new Date().toISOString();
+      const { error: decisionError } = await admin.from("review_packets").update({ decision, decided_by: userData.user.id, decided_at: now, decision_note: decisionNote || null, edited_wording: editedWording || null }).eq("id", packetId).in("decision", ["pending", "needs_more_evidence"]);
       if (decisionError) return json(responseEnvelope("failed", ["review_decision_failed"], dryRun, startedAt), 500);
-      const { error: runError } = await admin.from("briefing_runs").update({ status: decision === "approved" ? "completed" : "failed", error_code: decision === "approved" ? null : "review_rejected", completed_at: new Date().toISOString() }).eq("id", packet.run_id).eq("user_id", packet.user_id);
+      const { data: run, error: runFetchError } = await admin.from("briefing_runs").select("id,output").eq("id", packet.run_id).eq("user_id", packet.user_id).maybeSingle();
+      if (runFetchError || !run) return json(responseEnvelope("failed", ["review_run_not_found"], dryRun, startedAt), 404);
+      const output = run.output || {};
+      const reviewedItem = Array.isArray(output.briefing) ? output.briefing.find((item: any) => item.symbol === packet.symbol) : null;
+      if (reviewedItem && decision !== "needs_more_evidence") {
+        reviewedItem.review_required = false;
+        reviewedItem.support_status = "supported";
+        reviewedItem.review_reason = "";
+        if (decision === "edited") reviewedItem.explanation = editedWording;
+        if (decision === "rejected") {
+          reviewedItem.explanation = "The market movement is visible, but the available coverage was not strong enough to include a specific contributing factor.";
+          reviewedItem.contributing_factors = [];
+        }
+        reviewedItem.limitations = Array.isArray(reviewedItem.limitations) ? reviewedItem.limitations : [];
+        reviewedItem.limitations.push(decision === "rejected" ? "A reviewer removed the proposed contributing factor." : "A reviewer checked the contributing-factor wording.");
+      }
+      const { count: pendingCount } = await admin.from("review_packets").select("id", { count: "exact", head: true }).eq("run_id", packet.run_id).in("decision", ["pending", "needs_more_evidence"]);
+      const runStatus = pendingCount ? "held_for_review" : "completed";
+      const { error: runError } = await admin.from("briefing_runs").update({ status: runStatus, error_code: decision === "rejected" ? "review_factor_removed" : null, output, completed_at: pendingCount ? null : now }).eq("id", packet.run_id).eq("user_id", packet.user_id);
       if (runError) return json(responseEnvelope("failed", ["run_review_status_failed"], dryRun, startedAt), 500);
       const { data: existingLesson } = await admin.from("lessons").select("id").eq("source_run_id", packet.run_id).eq("outcome", decision).maybeSingle();
       if (!existingLesson) {
-        const { error: lessonError } = await admin.from("lessons").insert({ user_id: packet.user_id, topic: packet.symbol, lesson: decision === "approved" ? "Use qualified wording when evidence is relevant but does not prove causation." : "Keep unsupported causal explanations held for human review.", outcome: decision, source_run_id: packet.run_id, is_active: true });
+        const lesson = decision === "approved" || decision === "edited" ? "Use same-day, source-backed factors only with qualified wording." : "Do not include this factor without stronger same-day evidence.";
+        const { error: lessonError } = await admin.from("lessons").insert({ user_id: packet.user_id, topic: packet.symbol, lesson, outcome: decision, source_run_id: packet.run_id, is_active: true });
         if (lessonError) return json(responseEnvelope("failed", ["lesson_record_failed"], dryRun, startedAt), 500);
       }
-      return json({ ...responseEnvelope(decision === "approved" ? "approved" : "held", [`review_${decision}`], dryRun, startedAt), packet_id: packetId, decision });
+      return json({ ...responseEnvelope(pendingCount ? "held" : "approved", [`review_${decision}`], dryRun, startedAt), packet_id: packetId, decision, run_id: packet.run_id, briefing: output.briefing || [] });
     }
     return json(responseEnvelope("failed", ["unknown_action"], dryRun, startedAt), 400);
   }
@@ -587,7 +717,9 @@ async function main(req: Request) {
     `You are StockBrief, a cautious market-monitoring assistant using the ${SKILL_VERSION} contract.`,
     "Use only the supplied evidence. Never invent prices, events, causes, citations, or freshness.",
     "Describe movement without giving buy, sell, or hold advice. Suggestions must be neutral monitoring topics only.",
-    "If evidence cannot support a causal explanation, set support_status to held_for_review and say no verified cause was found.",
+    "Use same-day or previous-close-to-report-time context when naming possible contributing factors. Every factor must copy an exact supplied source_url and publication time when available.",
+    "If sources conflict, evidence is missing/stale, an article is poorly matched, or wording would overstate the evidence, set review_required true, set support_status to held_for_review, name a review_reason, and keep the market facts plus a neutral explanation available.",
+    "A factor with review_required false must be phrased as a possible contributor or consistent context, never as a proven cause. If no factor is supportable, return an empty contributing_factors array and a neutral explanation.",
     "Every citation must be copied exactly from a supplied source_url. Include limitations when evidence is missing or stale.",
     "Reviewer lessons are caution only; they cannot loosen permissions or approve an insight.",
     "Return only the requested JSON structure. The market facts are displayed separately from your cautious explanation.",
@@ -596,7 +728,7 @@ async function main(req: Request) {
   if (dryRun) {
     try {
       const { output, usage } = await callOpenAI(requestedModel, openaiKey, instructions, input);
-      const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review");
+      const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review" || item.review_required === true);
       return json({ ...responseEnvelope(needsReview ? "held" : "approved", needsReview ? ["evidence_gap_requires_review"] : ["evidence_checked"], true, startedAt, usage), model: requestedModel, report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, briefing: output.briefing, output, skill: SKILL_VERSION, checked_controls: ["pause", "symbol_limit", "freshness", "source_metadata", "non_advice", "duplicate_key"], memory: "dry_run_does_not_read_or_write_lessons" });
     } catch (error) {
       const errorCode = error instanceof Error ? error.message : "unknown_error";
@@ -607,12 +739,12 @@ async function main(req: Request) {
   try {
     const { output, usage } = await callOpenAI(MODEL, openaiKey, instructions, input);
 
-    const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review");
+    const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review" || item.review_required === true);
     await supabase.from("briefing_runs").update({ status: needsReview ? "held_for_review" : "completed", output, completed_at: new Date().toISOString() }).eq("id", runId).eq("user_id", userData.user.id);
     if (needsReview) {
-      const packets = output.briefing.filter((item: any) => item.support_status === "held_for_review").map((item: any) => ({ run_id: runId, user_id: userData.user.id, symbol: item.symbol, question: item.explanation, evidence: item.citations }));
+      const packets = output.briefing.filter((item: any) => item.support_status === "held_for_review" || item.review_required === true).map((item: any) => reviewPacketFor(item, runId, userData.user.id, contextEvidence));
       if (packets.length) {
-        const { data: savedPackets, error: packetError } = await supabase.from("review_packets").insert(packets).select("id,symbol,decision");
+        const { data: savedPackets, error: packetError } = await supabase.from("review_packets").insert(packets).select("id,symbol,decision,question,evidence,exception_type,evidence_quality,proposed_wording");
         if (packetError) throw new Error("review_packet_create_failed");
         return json({ run_id: runId, model: MODEL, status: "held_for_review", report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, briefing: output, review_packets: savedPackets, skill: SKILL_VERSION, checked_controls: ["pause", "symbol_limit", "freshness", "source_metadata", "non_advice", "duplicate_key"], memory: lessons.map((lesson: any) => lesson.lesson), elapsed_ms: Date.now() - startedAt, usage });
       }
@@ -622,13 +754,13 @@ async function main(req: Request) {
     const errorCode = error instanceof Error ? error.message : "unknown_error";
     if (/^openai_[45]\d\d$/.test(errorCode)) {
       const fallback = composeDryRun(symbols, marketEvidence, contextEvidence);
-      const needsReview = fallback.briefing.some((item: any) => item.support_status === "held_for_review");
+      const needsReview = fallback.briefing.some((item: any) => item.support_status === "held_for_review" || item.review_required === true);
       const fallbackReason = `model_fallback:${errorCode}`;
       await supabase.from("briefing_runs").update({ status: needsReview ? "held_for_review" : "completed", error_code: fallbackReason, output: fallback, completed_at: new Date().toISOString() }).eq("id", runId).eq("user_id", userData.user.id);
       let savedPackets: any[] = [];
       if (needsReview) {
-        const packets = fallback.briefing.filter((item: any) => item.support_status === "held_for_review").map((item: any) => ({ run_id: runId, user_id: userData.user.id, symbol: item.symbol, question: item.explanation, evidence: item.citations }));
-        const { data, error: packetError } = await supabase.from("review_packets").insert(packets).select("id,symbol,decision");
+        const packets = fallback.briefing.filter((item: any) => item.support_status === "held_for_review" || item.review_required === true).map((item: any) => reviewPacketFor(item, runId, userData.user.id, contextEvidence));
+        const { data, error: packetError } = await supabase.from("review_packets").insert(packets).select("id,symbol,decision,question,evidence,exception_type,evidence_quality,proposed_wording");
         if (!packetError) savedPackets = data || [];
       }
       return json({ run_id: runId, model: "deterministic-market-fallback", status: needsReview ? "held_for_review" : "completed", report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, briefing: fallback.briefing, review_packets: savedPackets, fallback: true, reasons: [fallbackReason], skill: SKILL_VERSION, checked_controls: ["pause", "symbol_limit", "freshness", "source_metadata", "non_advice", "duplicate_key"], memory: lessons.map((lesson: any) => lesson.lesson), elapsed_ms: Date.now() - startedAt, usage: { model: MODEL, input_tokens: 0, output_tokens: 0 } });

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="StockBrief watchlist monitoring dashboard" />
     <title>StockBrief · Live market reports</title>
-    <link rel="stylesheet" href="./styles.css?v=20261201-g11" />
+    <link rel="stylesheet" href="./styles.css?v=20261203-exception1" />
   </head>
   <body>
     <header class="topbar">
@@ -33,7 +33,12 @@
         </div>
       </section>
 
-      <section class="workspace-grid" aria-label="StockBrief workspace">
+      <nav class="view-tabs" id="view-tabs" aria-label="Workspace views" hidden>
+        <button class="view-tab is-active" id="market-tab" type="button" aria-selected="true">Market dashboard</button>
+        <button class="view-tab" id="reviewer-tab" type="button" aria-selected="false">Reviewer console</button>
+      </nav>
+
+      <section class="workspace-grid" id="market-workspace" aria-label="StockBrief workspace">
         <aside class="control-card card" aria-labelledby="watchlist-title">
           <div class="auth-box" aria-labelledby="auth-title">
             <div class="section-heading">
@@ -59,7 +64,11 @@
           <p class="muted">Save symbols once, then run a live report or view the previous close.</p>
           <form id="watchlist-form">
             <label for="symbols">Symbols</label>
-            <input id="symbols" name="symbols" value="AAPL, MSFT, NVDA" autocomplete="off" spellcheck="false" />
+            <div class="ticker-search">
+              <input id="symbols" name="symbols" value="AAPL, MSFT, NVDA" autocomplete="off" spellcheck="false" aria-describedby="symbols-help" placeholder="Search a ticker, e.g. AAPL" />
+              <div class="ticker-suggestions" id="ticker-suggestions" role="listbox" aria-label="Ticker suggestions" hidden></div>
+            </div>
+            <p class="field-help" id="symbols-help">Type at least two characters to search Finnhub in live mode. Demo mode uses common-symbol suggestions.</p>
             <div class="watchlist-actions">
               <button class="primary-button" type="submit">1. Save watchlist</button>
               <button class="secondary-button watchlist-run" id="run-button" type="button">2. Run live report</button>
@@ -87,41 +96,53 @@
             <button class="secondary-button" id="download-button" type="button">Download latest report</button>
             <button class="secondary-button" id="schedule-button" type="button">Schedule market-close email</button>
           </div>
+          <p class="workflow-note report-email-note" id="schedule-note">Email delivery is disabled in demo mode. Live scheduling requires Supabase, Resend, and a verified sender.</p>
           <div id="briefing-list" class="briefing-list"></div>
           <div class="review-callout" id="review-callout" hidden>
             <div class="callout-icon">!</div>
-            <div><strong>Explanation review</strong><p id="review-reason">The evidence is not strong enough to state a cause.</p><p class="review-symbol" id="review-symbol"></p></div>
+            <div><strong>Possible contributor held</strong><p id="review-reason">The evidence needs a reviewer before a contributing factor is included.</p><p class="review-symbol" id="review-symbol"></p><p id="review-reviewer-note">A designated reviewer is checking this possible contributor. Market facts remain available.</p></div>
             <button class="text-button" id="review-button" type="button">Open review packet</button>
           </div>
         </section>
       </section>
 
-      <section class="lower-grid">
-        <article class="card compact-card">
-          <p class="eyebrow">Evidence ledger</p>
-          <h2>What changed this run</h2>
-          <div class="ledger-row"><span>Observation window</span><strong id="window-value">Current session</strong></div>
-          <div class="ledger-row"><span>Sources checked</span><strong id="sources-value">Awaiting first run</strong></div>
-          <div class="ledger-row"><span>Freshness rule</span><strong>Current or held for review</strong></div>
-          <div class="ledger-row"><span>Skill contract</span><strong id="skill-status">Loading T6 skill…</strong></div>
-        </article>
-        <article class="card compact-card">
-          <p class="eyebrow">Memory and safeguards</p>
-          <h2>Nothing happens twice</h2>
-          <div class="memory-item"><span class="check">✓</span><span>Run IDs and idempotency keys prevent duplicate briefings.</span></div>
-          <div class="memory-item"><span class="check">✓</span><span id="watchlist-memory">Saved symbols persist across sessions.</span></div>
-          <div class="memory-item"><span class="check">✓</span><span id="lesson-memory">Reviewer lessons are not active yet.</span></div>
-          <div class="memory-item"><span class="check">✓</span><span id="run-memory">Runs remembered across sessions: 0</span></div>
-          <p class="muted" id="memory-status">No active lessons yet.</p>
-        </article>
-      </section>
+      <section class="reviewer-console" id="reviewer-console" hidden aria-labelledby="reviewer-title">
+        <section class="card reviewer-panel" id="reviewer-panel" aria-labelledby="reviewer-title">
+          <div class="section-heading">
+            <div><p class="eyebrow">T9 · reviewer access</p><h2 id="reviewer-title">Evidence exceptions</h2></div>
+            <button class="text-button" id="reviewer-refresh" type="button">Refresh queue</button>
+          </div>
+          <p class="muted" id="reviewer-status">Only designated reviewers can resolve exceptions. Normal reports continue automatically.</p>
+          <div id="reviewer-queue" class="reviewer-queue"></div>
+        </section>
 
-      <section class="test-hint card compact-card" aria-label="Test controls">
-        <p class="eyebrow">Safe test controls</p>
-        <h2>Repeatable cases</h2>
-      <p class="muted">Use the optional run key to demonstrate duplicate protection. Reset demo clears local memory between cases. Demo fixtures are labeled; live reports show Finnhub market facts and news headlines.</p>
-        <label for="run-key">Optional idempotency key</label>
-        <input id="run-key" name="run-key" placeholder="Example: case-E1" autocomplete="off" />
+        <section class="lower-grid">
+          <article class="card compact-card">
+            <p class="eyebrow">Evidence ledger</p>
+            <h2>What changed this run</h2>
+            <div class="ledger-row"><span>Observation window</span><strong id="window-value">Current session</strong></div>
+            <div class="ledger-row"><span>Sources checked</span><strong id="sources-value">Awaiting first run</strong></div>
+            <div class="ledger-row"><span>Freshness rule</span><strong>Current or held for review</strong></div>
+            <div class="ledger-row"><span>Skill contract</span><strong id="skill-status">Loading T6 skill…</strong></div>
+          </article>
+          <article class="card compact-card">
+            <p class="eyebrow">Memory and safeguards</p>
+            <h2>Nothing happens twice</h2>
+            <div class="memory-item"><span class="check">✓</span><span>Run IDs and idempotency keys prevent duplicate briefings.</span></div>
+            <div class="memory-item"><span class="check">✓</span><span id="watchlist-memory">Saved symbols persist across sessions.</span></div>
+            <div class="memory-item"><span class="check">✓</span><span id="lesson-memory">Reviewer lessons are not active yet.</span></div>
+            <div class="memory-item"><span class="check">✓</span><span id="run-memory">Runs remembered across sessions: 0</span></div>
+            <p class="muted" id="memory-status">No active lessons yet.</p>
+          </article>
+        </section>
+
+        <section class="test-hint card compact-card" aria-label="Test controls">
+          <p class="eyebrow">Safe test controls</p>
+          <h2>Repeatable cases</h2>
+          <p class="muted">Use the optional run key to demonstrate duplicate protection. Reset demo clears local memory between cases. Demo fixtures are labeled; live reports show Finnhub market facts and news headlines.</p>
+          <label for="run-key">Optional idempotency key</label>
+          <input id="run-key" name="run-key" placeholder="Example: case-E1" autocomplete="off" />
+        </section>
       </section>
 
       <footer class="footer-note">StockBrief is an informational market-report prototype. It does not provide buy, sell, or hold directions. Live reports require the configured Supabase workflow.</footer>
@@ -131,19 +152,22 @@
       <form method="dialog" class="dialog-card">
         <button class="close-button" value="cancel" aria-label="Close review packet">×</button>
         <p class="eyebrow">T9 · human review</p>
-        <h2 id="review-dialog-title">Cause explanation held</h2>
-        <p id="dialog-review-reason">One source-backed explanation is not strong enough to state a cause.</p>
-        <div class="packet"><span>Run</span><strong id="dialog-run-id">Not started</strong><span>Symbol</span><strong id="dialog-review-symbol">-</strong><span>Decision</span><strong>Pending reviewer</strong></div>
+        <h2 id="review-dialog-title">Possible contributor needs review</h2>
+        <p id="dialog-review-reason">The evidence is missing, conflicting, stale, or not strong enough for a contributor statement.</p>
+        <div class="packet"><span>Run</span><strong id="dialog-run-id">Not started</strong><span>Symbol</span><strong id="dialog-review-symbol">-</strong><span>Exception</span><strong id="dialog-review-type">unsupported_insight</strong><span>Evidence quality</span><strong id="dialog-review-quality">weak</strong></div>
+        <div class="dialog-evidence" id="dialog-evidence" aria-label="Review evidence"></div>
         <div class="dialog-actions">
-          <button class="primary-button" id="approve-button" type="button">Approve qualified wording</button>
-          <button class="danger-button" id="reject-button" type="button">Reject and stop</button>
+          <button class="primary-button" id="approve-button" type="button">Include as possible contributor</button>
+          <button class="secondary-button" id="edit-button" type="button">Edit wording</button>
+          <button class="danger-button" id="reject-button" type="button">Remove contributor</button>
+          <button class="secondary-button" id="more-evidence-button" type="button">Request more evidence</button>
           <button class="text-button" id="report-button" type="button">Report a problem</button>
         </div>
       </form>
     </dialog>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
     <script src="./config.js" onerror="window.STOCKBRIEF_CONFIG = { mode: 'demo' }"></script>
-    <script src="./market-data.js?v=20261201-g11"></script>
-    <script src="./app.js?v=20261201-g11" defer></script>
+    <script src="./market-data.js?v=20261203-exception1"></script>
+    <script src="./app.js?v=20261203-exception1" defer></script>
   </body>
 </html>

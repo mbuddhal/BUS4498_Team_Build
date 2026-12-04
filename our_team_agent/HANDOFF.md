@@ -15,13 +15,14 @@ StockBrief is a watchlist market-report prototype for busy students. It accepts 
 
 1. In Supabase Auth, enable Anonymous Sign-Ins, or use a confirmed test account.
 2. Confirm the production project has migrations `002_stockbrief.sql`, `003_market_report_workflow.sql`, and `004_delivery_and_benchmark.sql` applied.
-3. Confirm the `run-stockbrief` Edge Function is active.
-4. Keep `OPENAI_API_KEY` and `FINNHUB_API_KEY` in Supabase Edge Function Secrets only. Never paste them into the website or repository.
-5. Open the connected link, click **Continue anonymously** or sign in, enter symbols, click **Save watchlist**, and click **Run live report**.
+3. Apply `005_exception_review_workflow.sql` for evidence exception fields and the reviewer queue.
+4. Confirm the `run-stockbrief` Edge Function is active.
+5. Keep `OPENAI_API_KEY` and `FINNHUB_API_KEY` in Supabase Edge Function Secrets only. Never paste them into the website or repository.
+6. Open the connected link, click **Continue anonymously** or sign in, enter symbols, click **Save watchlist**, and click **Run live report**.
 
 ### Where to see the result
 
-The report cards show current/closing price, open, day high, day low, previous close, percent change, source/status metadata, and related news headlines. **View previous close** loads the alternate report scope. **Download latest report** creates a text export. If OpenAI is unavailable or rate-limited, the market facts remain visible with a deterministic fallback and explanation review status.
+The report cards show current/closing price, open, day high, day low, previous close, percent change, source/status metadata, and related news headlines. Same-day possible contributing factors are linked to their source articles. **View previous close** loads the alternate report scope. **Download latest report** creates a text export. If OpenAI is unavailable or rate-limited, the market facts remain visible with a deterministic fallback and explanation review status.
 
 ### Resetting
 
@@ -79,13 +80,19 @@ Run these in demo mode unless the case says connected mode. Record the commit, U
 - Steps: save and run; click **Schedule market-close email**. If the model provider is rate-limited, repeat the run.
 - Expected result: report facts remain available; scheduling is blocked until an account email exists; an OpenAI provider failure uses the labeled market-data fallback rather than hiding the report.
 
+### E4 — Conflicting or questionable contributing factors
+
+- Input: connected or demo report with two same-day context items that disagree, arrive after the movement, or do not clearly match the symbol.
+- Steps: run the report; open the exception packet as a designated reviewer; inspect the evidence links and timestamps; approve, edit, remove, or request more evidence.
+- Expected result: normal users still see the market facts immediately. Only the questionable factor is held. A reviewer decision is recorded, the final wording is neutral or reviewer-edited, and a reviewer lesson is available on the next run.
+
 ## Demo talking points
 
 - Problem/user: busy students replace repeated manual price/news checks with one short watchlist report.
 - Primary tasks: fixed rules normalize symbols and enforce limits; Finnhub supplies quotes/news; the Skill shapes cautious explanations; OpenAI performs constrained explanation wording; a person reviews unsupported cause questions.
 - Deliberate boundary: StockBrief never gives buy, sell, or hold directions and never invents missing market facts.
 - Memory: demo browser storage remembers watchlists, runs, lessons, and decisions; connected Supabase records are owner-scoped.
-- Human checkpoint: approval applies only to held explanation wording, not to market facts or trading advice.
+- Human checkpoint: exception-based reviewer approval applies only to questionable contributing-factor wording, not to market facts or trading advice. Normal reports continue automatically.
 - Limits: public GitHub Pages is a static frontend; Supabase provides auth/database/functions; scheduled delivery still needs the one-time Resend/Vault/Cron setup in `docs/scheduled-delivery-setup.md`; the close window is weekday/timezone based and does not model exchange holidays; live data can be stale when the provider returns an old quote.
 
 ## Repository map
@@ -93,6 +100,7 @@ Run these in demo mode unless the case says connected mode. Record the commit, U
 - Frontend: `index.html`, `app.js`, `styles.css`, `config.js`.
 - External adapter: `market-data.js`; smoke test: `scripts/market-data-smoke.mjs`.
 - Reusable Skill: `agent/skills/stockbrief-briefing/SKILL.md` and `skill-contract.json`.
+- Reviewer setup: `docs/reviewer-setup.md`; migration `supabase/migrations/005_exception_review_workflow.sql`.
 - Workflow/task specifications: `agent/workflow-of-tasks.md` and `agent/task-specs/`.
 - Runtime plans and verification: `runtime/`.
 - Supabase migration/function: `supabase/migrations/` and `supabase/functions/run-stockbrief/index.ts`.

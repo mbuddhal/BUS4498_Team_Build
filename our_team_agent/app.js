@@ -3,14 +3,20 @@
 
   const STORAGE_KEY = 'stockbrief.market-reports.v1';
   const DEMO_FIXTURES = {
-    AAPL: { company: 'Apple Inc.', price: 278.61, open_price: 276.42, high_price: 280.11, low_price: 275.88, comparison_price: 276.08, percent_change: 0.92, market_status: 'demo_live', copy: 'Price is higher than the previous close. No verified cause was found in the supplied context.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Apple fixture: product and services coverage', url: 'https://finnhub.io/' }] },
-    MSFT: { company: 'Microsoft Corp.', price: 492.18, open_price: 490.02, high_price: 494.27, low_price: 488.91, comparison_price: 489.77, percent_change: 0.49, market_status: 'demo_live', copy: 'Price is modestly higher than the previous close. News context is informational only.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Microsoft fixture: business and cloud coverage', url: 'https://finnhub.io/' }] },
+    AAPL: { company: 'Apple Inc.', price: 278.61, open_price: 276.42, high_price: 280.11, low_price: 275.88, comparison_price: 276.08, percent_change: 0.92, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context may have contributed, but it does not prove a single cause.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Product and services coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Apple fixture: product and services coverage', url: 'https://finnhub.io/' }] },
+    MSFT: { company: 'Microsoft Corp.', price: 492.18, open_price: 490.02, high_price: 494.27, low_price: 488.91, comparison_price: 489.77, percent_change: 0.49, market_status: 'demo_live', copy: 'Price is modestly higher than the previous close. The linked demo context is informational and may have contributed.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Business and cloud coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Microsoft fixture: business and cloud coverage', url: 'https://finnhub.io/' }] },
     NVDA: { company: 'NVIDIA Corp.', price: 183.42, open_price: 186.10, high_price: 187.33, low_price: 181.25, comparison_price: 185.64, percent_change: -1.20, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
-    AVGO: { company: 'Broadcom Inc.', price: 401.26, open_price: 398.84, high_price: 405.11, low_price: 396.72, comparison_price: 397.58, percent_change: 0.93, market_status: 'demo_live', copy: 'Price is higher than the previous close. No verified cause was found in the supplied context.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Broadcom fixture: semiconductor and infrastructure coverage', url: 'https://finnhub.io/' }] },
-    MU: { company: 'Micron Technology, Inc.', price: 238.47, open_price: 235.91, high_price: 241.08, low_price: 234.66, comparison_price: 236.12, percent_change: 1.00, market_status: 'demo_live', copy: 'Price is higher than the previous close. News context is informational only.', source: 'Synthetic classroom fixture', held: false, headlines: [{ headline: 'Micron fixture: memory and semiconductor coverage', url: 'https://finnhub.io/' }] },
+    AVGO: { company: 'Broadcom Inc.', price: 401.26, open_price: 398.84, high_price: 405.11, low_price: 396.72, comparison_price: 397.58, percent_change: 0.93, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context may have contributed, but it does not prove a single cause.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Semiconductor and infrastructure coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Broadcom fixture: semiconductor and infrastructure coverage', url: 'https://finnhub.io/' }] },
+    MU: { company: 'Micron Technology, Inc.', price: 238.47, open_price: 235.91, high_price: 241.08, low_price: 234.66, comparison_price: 236.12, percent_change: 1.00, market_status: 'demo_live', copy: 'Price is higher than the previous close. The linked demo context is informational and may have contributed.', source: 'Synthetic classroom fixture', held: false, contributing_factors: [{ summary: 'Memory and semiconductor coverage appeared in today’s labeled context.', source_url: 'https://finnhub.io/', published_at: '2026-12-01T16:00:00.000Z', confidence: 'possible' }], headlines: [{ headline: 'Micron fixture: memory and semiconductor coverage', url: 'https://finnhub.io/' }] },
     TSLA: { company: 'Tesla, Inc.', price: 446.38, open_price: 449.20, high_price: 453.17, low_price: 441.05, comparison_price: 451.62, percent_change: -1.16, market_status: 'demo_live', copy: 'The price moved lower. The cause question is held because the supplied context does not prove a cause.', source: 'Synthetic classroom fixture · no causal source', held: true, headlines: [] },
   };
   const DEFAULT_STATE = { watchlist: { symbols: [] }, paused: false, runs: [], lessons: [], reports: [] };
+  const TICKER_SUGGESTIONS = [
+    ['AAPL', 'Apple'], ['MSFT', 'Microsoft'], ['NVDA', 'NVIDIA'], ['TSLA', 'Tesla'],
+    ['AMZN', 'Amazon'], ['GOOGL', 'Alphabet'], ['META', 'Meta Platforms'], ['AMD', 'Advanced Micro Devices'],
+    ['AVGO', 'Broadcom'], ['MU', 'Micron Technology'], ['NFLX', 'Netflix'], ['SPY', 'SPDR S&P 500 ETF'],
+    ['QQQ', 'Invesco QQQ ETF'], ['JPM', 'JPMorgan Chase'], ['COST', 'Costco'], ['V', 'Visa']
+  ].map(([symbol, name]) => ({ symbol, name }));
   const config = window.STOCKBRIEF_CONFIG || { mode: 'demo' };
   const params = new URLSearchParams(window.location.search);
   const liveMode = params.get('mode') === 'live' || config.mode === 'live';
@@ -19,6 +25,7 @@
     : null;
   const $ = (selector) => document.querySelector(selector);
   const symbolsInput = $('#symbols');
+  const tickerSuggestions = $('#ticker-suggestions');
   const runKeyInput = $('#run-key');
   const briefingList = $('#briefing-list');
   const reviewCallout = $('#review-callout');
@@ -29,6 +36,16 @@
   const scheduleButton = $('#schedule-button');
   const reviewDialog = $('#review-dialog');
   const reviewButton = $('#review-button');
+  const viewTabs = $('#view-tabs');
+  const marketTab = $('#market-tab');
+  const reviewerTab = $('#reviewer-tab');
+  const marketWorkspace = $('#market-workspace');
+  const reviewerConsole = $('#reviewer-console');
+  const reviewerPanel = $('#reviewer-panel');
+  const reviewerQueue = $('#reviewer-queue');
+  const reviewerStatus = $('#reviewer-status');
+  const reviewerRefresh = $('#reviewer-refresh');
+  const dialogEvidence = $('#dialog-evidence');
   const authForm = $('#auth-form');
   const authMessage = $('#auth-message');
   const watchlistMessage = $('#watchlist-message');
@@ -41,6 +58,13 @@
   let currentUser = null;
   let skillContract = null;
   let selectedReviewSymbol = null;
+  let selectedReviewPacket = null;
+  let reviewerAccess = false;
+  let reviewerQueueState = [];
+  let activeView = 'market';
+  let tickerSearchTimer = null;
+  let tickerSearchRequest = 0;
+  const tickerSearchCache = new Map();
 
   function cloneDefaultState() { return JSON.parse(JSON.stringify(DEFAULT_STATE)); }
   function loadState() {
@@ -71,9 +95,101 @@
   function formatMoney(value) { if (value === null || value === undefined || value === '') return '—'; const numeric = Number(value); return Number.isFinite(numeric) ? `$${numeric.toFixed(2)}` : '—'; }
   function formatPercent(value) { return Number.isFinite(Number(value)) ? `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(2)}%` : '—'; }
   function makeNode(tag, className, value) { const node = document.createElement(tag); if (className) node.className = className; if (value !== undefined) node.textContent = value; return node; }
+  function activeTickerToken() { return symbolsInput.value.split(',').at(-1).trim().toUpperCase(); }
+  function hideTickerSuggestions() {
+    if (tickerSearchTimer) clearTimeout(tickerSearchTimer);
+    tickerSearchTimer = null;
+    tickerSearchRequest += 1;
+    if (!tickerSuggestions) return;
+    tickerSuggestions.hidden = true;
+    tickerSuggestions.replaceChildren();
+  }
+  function chooseTickerSuggestion(symbol) {
+    const parts = symbolsInput.value.split(',');
+    parts[parts.length - 1] = ` ${symbol}`;
+    symbolsInput.value = parts.join(',').replace(/^\s+/, '').replace(/,\s*,/g, ', ');
+    symbolsInput.focus();
+    setWatchlistMessage('');
+    hideTickerSuggestions();
+  }
+  function localTickerMatches(token) {
+    return TICKER_SUGGESTIONS.filter((item) => item.symbol.startsWith(token) || item.name.toUpperCase().includes(token)).slice(0, 6);
+  }
+  function showTickerMatches(matches) {
+    if (!tickerSuggestions) return;
+    if (!matches.length) { hideTickerSuggestions(); return; }
+    tickerSuggestions.replaceChildren();
+    matches.forEach((item) => {
+      const button = makeNode('button', 'ticker-suggestion', '');
+      button.type = 'button'; button.setAttribute('role', 'option');
+      button.append(makeNode('strong', '', item.symbol), makeNode('span', '', item.name));
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', () => chooseTickerSuggestion(item.symbol));
+      tickerSuggestions.append(button);
+    });
+    tickerSuggestions.hidden = false;
+  }
+  async function searchFinnhubSymbols(query) {
+    const normalized = query.trim().toUpperCase();
+    if (tickerSearchCache.has(normalized)) return tickerSearchCache.get(normalized);
+    if (!config.functionsUrl) return [];
+    const response = await fetch(config.functionsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: config.supabasePublishableKey || '' },
+      body: JSON.stringify({ action: 'symbol_search', query: normalized }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.error) throw new Error(payload?.error || `symbol_search_${response.status}`);
+    const matches = Array.isArray(payload?.symbols) ? payload.symbols : [];
+    tickerSearchCache.set(normalized, matches);
+    return matches;
+  }
+  function renderTickerSuggestions() {
+    if (!tickerSuggestions) return;
+    const token = activeTickerToken();
+    if (!token) { hideTickerSuggestions(); return; }
+    const localMatches = localTickerMatches(token);
+    showTickerMatches(localMatches);
+    if (!liveMode || token.length < 2) return;
+    if (tickerSearchTimer) clearTimeout(tickerSearchTimer);
+    const requestId = ++tickerSearchRequest;
+    tickerSearchTimer = setTimeout(async () => {
+      try {
+        const matches = await searchFinnhubSymbols(token);
+        if (requestId !== tickerSearchRequest || activeTickerToken() !== token) return;
+        showTickerMatches(matches.length ? matches : localMatches);
+      } catch {
+        if (requestId === tickerSearchRequest && activeTickerToken() === token) showTickerMatches(localMatches);
+      }
+    }, 350);
+  }
   function isAnonymous() { return Boolean(currentUser?.is_anonymous); }
   function hasSavedSymbols() { return Array.isArray(state.watchlist.symbols) && state.watchlist.symbols.length > 0; }
   function formMatchesSaved() { return JSON.stringify(normalizedSymbols()) === JSON.stringify(state.watchlist.symbols || []); }
+  function packetFor(symbol) {
+    const latest = state.runs.at(-1);
+    return (latest?.reviewPackets || []).find((packet) => packet.symbol === symbol);
+  }
+
+  function renderFactors(container, factors = []) {
+    if (!Array.isArray(factors) || !factors.length) return;
+    const block = makeNode('div', 'factor-block');
+    block.append(makeNode('strong', '', 'Possible contributing factors from today’s coverage'));
+    const list = makeNode('ul', 'factor-list');
+    factors.slice(0, 3).forEach((factor) => {
+      const li = makeNode('li');
+      const text = makeNode('span', '', factor.summary || factor.claim || 'Related market context');
+      li.append(text);
+      if (factor.source_url || factor.url) {
+        const link = makeNode('a', 'news-link', 'Read article ↗');
+        link.href = factor.source_url || factor.url; link.target = '_blank'; link.rel = 'noreferrer';
+        li.append(' · ', link);
+      }
+      if (factor.published_at) li.append(makeNode('small', 'factor-time', ` · ${formatDate(factor.published_at)}`));
+      list.append(li);
+    });
+    block.append(list); container.append(block);
+  }
 
   function renderRows(cards = []) {
     briefingList.replaceChildren();
@@ -85,7 +201,8 @@
       identity.append(makeNode('div', 'symbol', card.symbol));
       identity.append(makeNode('div', 'company', card.company || 'Market observation'));
       const status = card.reviewState === 'approved' ? 'Approved' : card.reviewState === 'rejected' ? 'Rejected' : card.held ? 'Review' : 'Ready';
-      const move = makeNode('div', `move ${Number(card.percent_change) < 0 ? 'down' : ''}`, status);
+      const move = makeNode('div', `move ${Number(card.percent_change) < 0 ? 'down' : ''}`, '');
+      move.append(makeNode('strong', '', status), makeNode('small', 'move-change', formatPercent(card.percent_change)));
       head.append(identity, move);
       const stats = makeNode('div', 'market-stats');
       [['Current / close', card.price], ['Open', card.open_price], ['Day high', card.high_price], ['Day low', card.low_price], ['Previous close', card.comparison_price], ['Change', formatPercent(card.percent_change)]].forEach(([label, value]) => {
@@ -93,16 +210,24 @@
         item.append(makeNode('span', '', label), makeNode('strong', '', typeof value === 'string' && value.endsWith('%') ? value : formatMoney(value)));
         stats.append(item);
       });
-      const details = makeNode('div', 'briefing-copy', card.copy || 'No explanation returned.');
-      const meta = makeNode('div', 'source-link', `${card.reportScope === 'previous_close' ? 'Previous close' : 'Live session'} · ${card.market_status || 'market data'} · ${formatDate(card.observed_at)} · ${card.source || card.source_name || 'Source unavailable'}`);
-      row.append(head, stats, details, meta);
+      const details = makeNode('div', 'briefing-copy');
+      details.append(makeNode('strong', 'copy-label', 'Brief explanation'), document.createTextNode(card.copy || 'No explanation returned.'));
+      const meta = makeNode('div', 'source-link');
+      meta.append(`${card.reportScope === 'previous_close' ? 'Previous close' : 'Live session'} · ${card.market_status || 'market data'} · ${formatDate(card.observed_at)} · `);
+      if (card.source_url) {
+        const source = makeNode('a', 'news-link', card.source || card.source_name || 'Open source');
+        source.href = card.source_url; source.target = '_blank'; source.rel = 'noreferrer'; meta.append(source);
+      } else meta.append(card.source || card.source_name || 'Source unavailable');
+      row.append(head, stats, details);
+      renderFactors(row, card.contributing_factors);
+      row.append(meta);
       if (card.headlines?.length) {
         const news = makeNode('div', 'news-block');
         news.append(makeNode('strong', '', 'Related headlines'));
         const list = makeNode('ul', 'news-list');
         card.headlines.slice(0, 5).forEach((item) => {
           const li = makeNode('li');
-          const link = makeNode('a', 'news-link', item.headline || item.claim || 'Open source article');
+          const link = makeNode('a', 'news-link', `${item.headline || item.claim || 'Open source article'} ↗`);
           link.href = item.url || item.source_url || '#'; link.target = '_blank'; link.rel = 'noreferrer';
           li.append(link); list.append(li);
         });
@@ -122,17 +247,53 @@
     setText('#memory-status', activeLessons.length ? `${activeLessons.length} caution${activeLessons.length === 1 ? '' : 's'} will be checked on the next run.` : 'No active lessons yet.');
   }
 
+  function setActiveView(view) {
+    activeView = view === 'reviewer' && reviewerAccess ? 'reviewer' : 'market';
+    const reviewerVisible = activeView === 'reviewer';
+    if (marketWorkspace) marketWorkspace.hidden = reviewerVisible;
+    if (reviewerConsole) reviewerConsole.hidden = !reviewerVisible;
+    if (marketTab) { marketTab.classList.toggle('is-active', !reviewerVisible); marketTab.setAttribute('aria-selected', String(!reviewerVisible)); }
+    if (reviewerTab) { reviewerTab.classList.toggle('is-active', reviewerVisible); reviewerTab.setAttribute('aria-selected', String(reviewerVisible)); }
+  }
+
+  function setReviewerVisibility(visible) {
+    if (viewTabs) viewTabs.hidden = !visible;
+    if (!visible) setActiveView('market');
+  }
+
+  function syncDemoReviewerQueue() {
+    if (liveMode || !reviewerAccess) return;
+    const latest = state.runs.at(-1);
+    const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
+    reviewerQueueState = packets
+      .filter((packet) => !packet.decision || packet.decision === 'needs_more_evidence')
+      .map((packet) => ({
+        id: packet.packetId || null,
+        run_id: latest?.runId || null,
+        symbol: packet.symbol,
+        exception_type: packet.exceptionType || 'unsupported_insight',
+        evidence_quality: packet.evidenceQuality || 'weak',
+        question: packet.reason || 'Evidence needs review before a contributing factor is included.',
+        proposed_wording: packet.proposedWording || '',
+        evidence: packet.evidence || []
+      }));
+    setText('#reviewer-status', `${reviewerQueueState.length} pending exception${reviewerQueueState.length === 1 ? '' : 's'}.`);
+    renderReviewerQueue();
+  }
+
   function renderReviewCallout() {
     const latest = state.runs.at(-1);
     const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
-    const pending = packets.filter((packet) => !packet.decision);
+    const pending = packets.filter((packet) => !packet.decision || packet.decision === 'needs_more_evidence');
     if (!pending.length) { reviewCallout.hidden = true; selectedReviewSymbol = null; return; }
     const packet = pending.find((item) => item.symbol === selectedReviewSymbol) || pending[0];
     selectedReviewSymbol = packet.symbol;
     reviewCallout.hidden = false;
     setText('#review-symbol', packet.symbol);
-    setText('#review-reason', packet.reason);
+    setText('#review-reason', packet.reason || 'The evidence needs a reviewer before a contributing factor is included.');
+    reviewButton.hidden = !reviewerAccess;
     reviewButton.textContent = pending.length > 1 ? `Review ${packet.symbol} · ${pending.length} remaining` : `Review ${packet.symbol}`;
+    setText('#review-reviewer-note', reviewerAccess ? 'Reviewer action is required only for this exception; market facts remain available.' : 'A designated reviewer is checking this possible contributor. Market facts remain available.');
   }
 
   function renderState() {
@@ -142,7 +303,7 @@
     const latest = state.runs.at(-1);
     if (latest) { setText('#run-time', formatDate(latest.createdAt)); renderRows(latest.cards); setText('#run-status', latest.statusMessage); }
     else { setText('#run-time', 'No report yet'); renderRows([]); }
-    renderReviewCallout(); renderMemory();
+    renderReviewCallout(); renderMemory(); syncDemoReviewerQueue();
   }
 
   async function loadSkillContract() {
@@ -168,7 +329,7 @@
     return symbols.map((symbol) => {
       const market = markets.get(symbol) || {};
       const item = briefing.find((entry) => entry.symbol === symbol) || {};
-      return { symbol, company: market.company || 'Market observation', price: market.price, open_price: market.open_price, high_price: market.high_price, low_price: market.low_price, comparison_price: market.comparison_price, close_price: market.close_price, percent_change: market.percent_change, market_status: market.market_status, observed_at: market.observed_at, source: market.source_name || 'Finnhub Stock API', reportScope: scope, copy: item.explanation || 'No explanation returned.', held: item.support_status === 'held_for_review', headlines: contexts.get(symbol) || [], packet_id: packets.get(symbol)?.id || null };
+      return { symbol, company: market.company || 'Market observation', price: market.price, open_price: market.open_price, high_price: market.high_price, low_price: market.low_price, comparison_price: market.comparison_price, close_price: market.close_price, percent_change: market.percent_change, market_status: market.market_status, observed_at: market.observed_at, source: market.source_name || 'Finnhub Stock API', source_url: market.source_url || null, reportScope: scope, copy: item.explanation || 'No explanation returned.', held: item.support_status === 'held_for_review' || item.review_required === true, contributing_factors: item.contributing_factors || [], review_reason: item.review_reason || null, evidence_quality: item.evidence_quality || null, headlines: contexts.get(symbol) || [], packet_id: packets.get(symbol)?.id || null };
     });
   }
 
@@ -202,7 +363,7 @@
       if (liveMode && client) result = await runLiveReport(symbols, idempotencyKey, scope);
       else result = { status: 'completed', evidenceMode: 'demo', cards: fixtureCards(symbols, scope) };
       const cards = result.cards || cardsFromResult(result, symbols, scope);
-      const packets = result.review_packets?.length ? result.review_packets.map((packet) => ({ packetId: packet.id || null, symbol: packet.symbol, reason: 'The available evidence does not support a verified causal explanation.', decision: packet.decision || null })) : cards.filter((card) => card.held).map((card) => ({ packetId: card.packet_id || null, symbol: card.symbol, reason: 'The available evidence does not support a verified causal explanation.', decision: null }));
+      const packets = result.review_packets?.length ? result.review_packets.map((packet) => ({ packetId: packet.id || null, symbol: packet.symbol, reason: packet.question || packet.reason || 'The available evidence needs a reviewer before a contributing factor is included.', exceptionType: packet.exception_type || 'unsupported_insight', evidenceQuality: packet.evidence_quality || 'weak', evidence: packet.evidence || [], proposedWording: packet.proposed_wording || '', decision: packet.decision || null })) : cards.filter((card) => card.held).map((card) => ({ packetId: card.packet_id || null, symbol: card.symbol, reason: card.review_reason || 'The available evidence needs a reviewer before a contributing factor is included.', exceptionType: 'unsupported_insight', evidenceQuality: card.evidence_quality || 'weak', evidence: card.contributing_factors || [], proposedWording: card.copy || '', decision: null }));
       const runId = result.run_id || `SB-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${String(state.runs.length + 1).padStart(3, '0')}`;
       state.runs.push({ runId, idempotencyKey, createdAt: new Date().toISOString(), reportScope: scope, status: packets.length ? 'held_for_review' : (result.status || 'completed'), evidenceMode: result.evidenceMode || 'demo', cards, reviewPackets: packets, reviewPacket: packets[0] || null, statusMessage: packets.length ? `${scope === 'previous_close' ? 'Previous-close' : 'Live'} report loaded with ${packets.length} explanation review item${packets.length === 1 ? '' : 's'}. Market facts are available now.` : `${scope === 'previous_close' ? 'Previous-close' : 'Live'} report loaded for ${symbols.length} symbol${symbols.length === 1 ? '' : 's'}.` });
       state.watchlist = { symbols };
@@ -230,26 +391,70 @@
     state.watchlist = { symbols }; persistState(); renderMemory(); setWatchlistMessage(`Saved ${symbols.length} ticker${symbols.length === 1 ? '' : 's'}.`);
   }
 
+  function fillReviewDialog(packet, runId) {
+    selectedReviewPacket = packet;
+    selectedReviewSymbol = packet.symbol;
+    setText('#dialog-run-id', runId || packet.run_id || 'Not started');
+    setText('#dialog-review-symbol', packet.symbol);
+    setText('#dialog-review-reason', packet.reason || packet.question || 'The evidence needs a reviewer before a contributing factor is included.');
+    setText('#dialog-review-type', packet.exceptionType || packet.exception_type || 'unsupported_insight');
+    setText('#dialog-review-quality', packet.evidenceQuality || packet.evidence_quality || 'weak');
+    dialogEvidence.replaceChildren();
+    const evidence = Array.isArray(packet.evidence) ? packet.evidence : [];
+    if (!evidence.length) dialogEvidence.append(makeNode('p', 'muted', 'No qualifying article or evidence record was available.'));
+    evidence.slice(0, 5).forEach((item) => {
+      const row = makeNode('div', 'evidence-item');
+      const claim = item.claim || item.summary || item.proposed_wording || 'Evidence item';
+      if (item.source_url || item.url) {
+        const link = makeNode('a', 'news-link', claim);
+        link.href = item.source_url || item.url; link.target = '_blank'; link.rel = 'noreferrer'; row.append(link);
+      } else row.append(makeNode('span', '', claim));
+      if (item.published_at) row.append(makeNode('small', 'factor-time', formatDate(item.published_at)));
+      dialogEvidence.append(row);
+    });
+    if (typeof reviewDialog.showModal === 'function') reviewDialog.showModal();
+  }
+
   function openReview() {
+    if (!reviewerAccess) return;
     const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []);
-    const packet = packets.find((item) => item.symbol === selectedReviewSymbol && !item.decision) || packets.find((item) => !item.decision); if (!packet) return;
-    selectedReviewSymbol = packet.symbol; setText('#dialog-run-id', latest.runId); setText('#dialog-review-symbol', packet.symbol); setText('#dialog-review-reason', packet.reason); if (typeof reviewDialog.showModal === 'function') reviewDialog.showModal();
+    const packet = packets.find((item) => item.symbol === selectedReviewSymbol && (!item.decision || item.decision === 'needs_more_evidence')) || packets.find((item) => !item.decision || item.decision === 'needs_more_evidence'); if (!packet) return;
+    fillReviewDialog(packet, latest.runId);
   }
 
   async function decideReview(decision) {
-    const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []); const packet = packets.find((item) => item.symbol === selectedReviewSymbol && !item.decision) || packets.find((item) => !item.decision); if (!packet) return;
-    if (client && currentUser && packet.packetId) { const { error } = await client.functions.invoke('run-stockbrief', { body: { action: 'review_decision', packet_id: packet.packetId, decision } }); if (error) { setText('#run-status', `Review decision failed: ${error.message}`); return; } }
-    packet.decision = decision; packet.decidedAt = new Date().toISOString(); packet.decidedBy = currentUser?.email || 'demo reviewer';
-    const card = latest.cards.find((item) => item.symbol === packet.symbol); if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; } else if (card) card.reviewState = 'rejected';
-    const remaining = packets.filter((item) => !item.decision).length; latest.status = remaining ? 'held_for_review' : 'completed'; latest.statusMessage = remaining ? `${packet.symbol} marked ${decision}. ${remaining} explanation review item${remaining === 1 ? '' : 's'} remain.` : 'All explanation review items are resolved. Market facts remain available in the report.';
-    state.lessons.push({ lesson: decision === 'approved' ? 'Use qualified wording when market context does not prove causation.' : 'Keep unsupported causal explanations held for review.', active: true, learnedFrom: latest.runId, outcome: decision, createdAt: new Date().toISOString() });
-    selectedReviewSymbol = null; persistState(); renderState(); reviewDialog.close();
+    if (!reviewerAccess) { setRunStatus('Only Manu and Zoe can resolve evidence exceptions.', true); return; }
+    const latest = state.runs.at(-1); const packets = latest?.reviewPackets || (latest?.reviewPacket ? [latest.reviewPacket] : []); const packet = selectedReviewPacket || packets.find((item) => item.symbol === selectedReviewSymbol && (!item.decision || item.decision === 'needs_more_evidence')) || packets.find((item) => !item.decision || item.decision === 'needs_more_evidence'); if (!packet) return;
+    let editedWording = '';
+    if (decision === 'edited') {
+      editedWording = window.prompt('Edit the possible-contributor wording. Keep it cautious and source-backed:', packet.proposedWording || '')?.trim() || '';
+      if (!editedWording) return;
+    }
+    const decisionNote = decision === 'needs_more_evidence' ? 'More same-day, source-backed evidence is needed before including a contributor.' : '';
+    if (client && currentUser && packet.packetId) {
+      const { error } = await client.functions.invoke('run-stockbrief', { body: { action: 'review_decision', packet_id: packet.packetId, decision, edited_wording: editedWording, decision_note: decisionNote } });
+      if (error) { setText('#run-status', `Review decision failed: ${error.message}`); return; }
+    }
+    packet.decision = decision; packet.decidedAt = new Date().toISOString(); packet.decidedBy = currentUser?.email || 'demo reviewer'; packet.editedWording = editedWording;
+    const localPacket = packets.find((item) => item.packetId === packet.packetId) || (packet.packetId ? null : packet);
+    const card = latest?.cards?.find((item) => item.symbol === packet.symbol);
+    if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; }
+    else if (card && decision === 'edited') { card.held = false; card.reviewState = 'edited'; card.copy = editedWording; }
+    else if (card && decision === 'rejected') { card.held = false; card.reviewState = 'rejected'; card.copy = 'The market movement is visible, but the available coverage was not strong enough to include a specific contributing factor.'; card.contributing_factors = []; }
+    else if (card) card.reviewState = 'needs_more_evidence';
+    if (!latest || !localPacket) {
+      reviewDialog.close(); selectedReviewPacket = null; await loadReviewerQueue(); setText('#run-status', `Review decision recorded: ${decision.replaceAll('_', ' ')}.`); return;
+    }
+    const remaining = packets.filter((item) => !item.decision || item.decision === 'needs_more_evidence').length; latest.status = remaining ? 'held_for_review' : 'completed'; latest.statusMessage = remaining ? `${packet.symbol} needs more evidence. ${remaining} exception${remaining === 1 ? '' : 's'} remain.` : 'All evidence exceptions are resolved. Market facts remain available in the report.';
+    state.lessons.push({ lesson: decision === 'approved' || decision === 'edited' ? 'Use same-day, source-backed factors only with qualified wording.' : 'Do not include this factor without stronger same-day evidence.', active: true, learnedFrom: latest.runId, outcome: decision, createdAt: new Date().toISOString() });
+    selectedReviewSymbol = null; selectedReviewPacket = null; persistState(); renderState(); reviewDialog.close();
+    if (reviewerAccess && liveMode) loadReviewerQueue();
   }
 
   function downloadLatest() {
     const latest = state.runs.at(-1); if (!latest) { setText('#run-status', 'Run a report before downloading.'); return; }
     const lines = [`StockBrief report · ${latest.reportScope === 'previous_close' ? 'Previous close' : 'Live session'}`, `Run: ${latest.runId}`, `Created: ${formatDate(latest.createdAt)}`, ''];
-    latest.cards.forEach((card) => { lines.push(`${card.symbol} · ${card.company || 'Market observation'}`, `Current / close: ${formatMoney(card.price)}`, `Open: ${formatMoney(card.open_price)}`, `Day high: ${formatMoney(card.high_price)}`, `Day low: ${formatMoney(card.low_price)}`, `Previous close: ${formatMoney(card.comparison_price)}`, `Change: ${formatPercent(card.percent_change)}`, `Explanation: ${card.copy || 'None'}`, 'Headlines:', ...(card.headlines || []).map((item) => `- ${item.headline || item.claim} ${item.url || item.source_url || ''}`), ''); });
+    latest.cards.forEach((card) => { lines.push(`${card.symbol} · ${card.company || 'Market observation'}`, `Current / close: ${formatMoney(card.price)}`, `Open: ${formatMoney(card.open_price)}`, `Day high: ${formatMoney(card.high_price)}`, `Day low: ${formatMoney(card.low_price)}`, `Previous close: ${formatMoney(card.comparison_price)}`, `Change: ${formatPercent(card.percent_change)}`, `Explanation: ${card.copy || 'None'}`, 'Possible contributing factors:', ...(card.contributing_factors || []).map((factor) => `- ${factor.summary || factor.claim} ${factor.source_url || factor.url || ''}`), 'Headlines:', ...(card.headlines || []).map((item) => `- ${item.headline || item.claim} ${item.url || item.source_url || ''}`), ''); });
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${latest.runId}-stockbrief.txt`; link.click(); URL.revokeObjectURL(link.href); setText('#run-status', 'Latest report downloaded.');
   }
 
@@ -263,20 +468,67 @@
     else setText('#run-status', `Market-close report scheduled for ${currentUser.email}.`);
   }
 
+  function renderReviewerQueue() {
+    if (!reviewerQueue) return;
+    reviewerQueue.replaceChildren();
+    if (!reviewerQueueState.length) { reviewerQueue.append(makeNode('p', 'muted', 'No pending exceptions. Normal reports continue automatically.')); return; }
+    reviewerQueueState.forEach((packet) => {
+      const item = makeNode('article', 'review-queue-item');
+      const title = makeNode('div', 'review-queue-title', `${packet.symbol} · ${packet.exception_type || 'evidence exception'}`);
+      const reason = makeNode('p', 'muted', packet.question || 'Evidence needs review before a contributing factor is included.');
+      const button = makeNode('button', 'text-button', 'Review evidence');
+      button.type = 'button'; button.addEventListener('click', () => fillReviewDialog({ ...packet, packetId: packet.id, reason: packet.question, evidenceQuality: packet.evidence_quality, exceptionType: packet.exception_type, proposedWording: packet.proposed_wording }, packet.run_id));
+      item.append(title, reason, button); reviewerQueue.append(item);
+    });
+  }
+
+  async function loadReviewerQueue() {
+    if (!reviewerAccess || !client || !currentUser || isAnonymous()) return;
+    const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'review_queue' } });
+    if (error) { setText('#reviewer-status', `Reviewer queue unavailable: ${error.message}`); return; }
+    reviewerQueueState = Array.isArray(data?.packets) ? data.packets : [];
+    setText('#reviewer-status', `${reviewerQueueState.length} pending exception${reviewerQueueState.length === 1 ? '' : 's'}.`);
+    renderReviewerQueue();
+  }
+
+  async function refreshReviewerAccess() {
+    if (!reviewerPanel) return;
+    if (!liveMode) {
+      reviewerAccess = false;
+      reviewerPanel.hidden = true;
+      setReviewerVisibility(false);
+      renderReviewCallout();
+      return;
+    }
+    if (!client || !currentUser || isAnonymous()) {
+      reviewerAccess = false; reviewerPanel.hidden = true; setReviewerVisibility(false); renderReviewCallout(); return;
+    }
+    const { data, error } = await client.functions.invoke('run-stockbrief', { body: { action: 'reviewer_status' } });
+    reviewerAccess = !error && data?.is_reviewer === true;
+    reviewerPanel.hidden = !reviewerAccess;
+    setReviewerVisibility(reviewerAccess);
+    setText('#reviewer-status', reviewerAccess ? `${data.display_name || 'Reviewer'} access enabled.` : 'Reviewer access is not enabled for this account.');
+    if (reviewerAccess) await loadReviewerQueue();
+    renderReviewCallout();
+  }
+
   function resetDemo() { state = cloneDefaultState(); localStorage.removeItem(STORAGE_KEY); runKeyInput.value = ''; renderState(); setText('#run-status', 'Demo memory cleared.'); }
   async function refreshAuth() {
-    if (!client) { currentUser = null; authState.textContent = liveMode ? 'Unavailable' : 'Demo'; authMessage.textContent = liveMode ? 'Live mode needs Supabase configuration.' : 'Demo mode is active. Use the labeled fixtures without signing in.'; return; }
+    if (!client) { currentUser = null; authState.textContent = liveMode ? 'Unavailable' : 'Demo'; authMessage.textContent = liveMode ? 'Live mode needs Supabase configuration.' : 'Demo mode is active. Use the labeled fixtures without signing in.'; await refreshReviewerAccess(); return; }
     const { data } = await client.auth.getSession(); currentUser = data.session?.user || null; authState.textContent = currentUser ? (isAnonymous() ? 'Anonymous' : 'Signed in') : 'Signed out'; signoutButton.hidden = !currentUser; createAccountButton.hidden = Boolean(currentUser); anonymousButton.hidden = Boolean(currentUser); authForm.querySelector('.auth-submit').hidden = Boolean(currentUser); authForm.querySelector('#auth-email').disabled = Boolean(currentUser); authForm.querySelector('#auth-password').disabled = Boolean(currentUser); authMessage.textContent = currentUser ? (isAnonymous() ? 'Anonymous session: reports and downloads are available; email scheduling needs an account email.' : `Signed in as ${currentUser.email}.`) : 'Sign in, create an account, or continue anonymously.';
+    await refreshReviewerAccess();
   }
   async function signIn(event) { event.preventDefault(); if (!client) { authMessage.textContent = 'Demo mode does not require sign-in.'; return; } authMessage.textContent = 'Signing in…'; const { error } = await client.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value }); await refreshAuth(); if (error) authMessage.textContent = `Sign-in failed: ${error.message}`; else authMessage.textContent = 'Signed in.'; }
   async function createAccount() { if (!client) { authMessage.textContent = 'Create an account in live mode.'; return; } const email = $('#auth-email').value.trim(); const password = $('#auth-password').value; if (!email || !password) { authMessage.textContent = 'Enter an email and password first.'; return; } const { data, error } = await client.auth.signUp({ email, password }); await refreshAuth(); authMessage.textContent = error ? `Account creation failed: ${error.message}` : (data.session ? 'Account created and signed in.' : 'Account created. Check your email if confirmation is required.'); }
   async function continueAnonymously() { if (!client) { authMessage.textContent = 'Anonymous sessions are available in live mode.'; return; } authMessage.textContent = 'Starting anonymous session…'; const { error } = await client.auth.signInAnonymously(); await refreshAuth(); authMessage.textContent = error ? `Anonymous sign-in failed: ${error.message}` : 'Anonymous session started.'; }
 
   $('#mode-pill').textContent = liveMode ? 'Live market reports' : 'Demo market reports';
-  $('#watchlist-form').addEventListener('submit', saveWatchlist); symbolsInput.addEventListener('input', () => { setWatchlistMessage(''); });
+  marketTab?.addEventListener('click', () => setActiveView('market'));
+  reviewerTab?.addEventListener('click', () => setActiveView('reviewer'));
+  $('#watchlist-form').addEventListener('submit', saveWatchlist); symbolsInput.addEventListener('input', () => { setWatchlistMessage(''); renderTickerSuggestions(); }); symbolsInput.addEventListener('focus', renderTickerSuggestions); symbolsInput.addEventListener('blur', () => setTimeout(hideTickerSuggestions, 120));
   authForm.addEventListener('submit', signIn); createAccountButton.addEventListener('click', createAccount); anonymousButton.addEventListener('click', continueAnonymously); signoutButton.addEventListener('click', async () => { if (client) await client.auth.signOut(); await refreshAuth(); });
   runButton.addEventListener('click', () => runReport('live')); previousButton.addEventListener('click', () => runReport('previous_close')); downloadButton.addEventListener('click', downloadLatest); scheduleButton.addEventListener('click', scheduleReport);
-  reviewButton.addEventListener('click', openReview); $('#approve-button').addEventListener('click', () => decideReview('approved')); $('#reject-button').addEventListener('click', () => decideReview('rejected'));
+  reviewButton.addEventListener('click', openReview); $('#approve-button').addEventListener('click', () => decideReview('approved')); $('#edit-button').addEventListener('click', () => decideReview('edited')); $('#reject-button').addEventListener('click', () => decideReview('rejected')); $('#more-evidence-button').addEventListener('click', () => decideReview('needs_more_evidence')); reviewerRefresh?.addEventListener('click', loadReviewerQueue);
   $('#report-button').addEventListener('click', async () => {
     const latest = state.runs.at(-1);
     const note = window.prompt('Briefly describe the problem with this report:');

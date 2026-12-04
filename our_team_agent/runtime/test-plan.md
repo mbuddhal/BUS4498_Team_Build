@@ -6,6 +6,7 @@
 - Local fallback: from `our_team_agent/`, run `py -m http.server 4173`, then open `http://127.0.0.1:4173/`.
 - Reset between cases: click **Reset demo**. This clears the demo watchlist, runs, lessons, reports, and review decisions from browser storage.
 - Connected mode: append `?mode=live` only after the Supabase migrations, Edge Function, Supabase auth, and Finnhub secret are verified. Email scheduling can be tested as a saved schedule; delivery remains pending until an email provider is connected.
+- Reviewer mode: use a separate Auth account listed in `public.reviewers`. Normal accounts can see facts and neutral summaries but cannot resolve exception packets.
 
 ## What the agent reads
 
@@ -22,7 +23,7 @@ Each case supplies these fields through the app or the Kit test control:
 
 The connected controller reads the saved symbols, Finnhub quote/candle/news evidence, the active pause setting, relevant reviewer lessons, and the T6 Skill contract. Demo mode uses labeled fixtures; it never presents them as live data.
 
-Group 2 adds controller actions for `review_decision`, `report_problem`, and `set_pause`, plus a GET readiness response and dry-run receipts. These actions are implemented locally but are not deployed to the shared Supabase function yet; the currently deployed endpoint returned HTTP 405 to the new GET readiness check.
+Group 2 adds controller actions for `review_decision`, `reviewer_status`, `review_queue`, `report_problem`, and `set_pause`, plus a GET readiness response and dry-run receipts. The exception-review changes in this revision are local until migration `005_exception_review_workflow.sql` and the updated Edge Function are deployed to Supabase.
 
 ## Models to compare
 
@@ -72,6 +73,13 @@ The specified model path is OpenAI Responses API with `gpt-6-luna`. The comparis
 - Steps: save the watchlist; click **View previous close**; click **Download latest report**.
 - Expected result: cards are labeled previous close and contain the prior daily observation fields; a text download is created with the same symbols, values, and headlines.
 
+### N7 — Use ticker suggestions and open evidence links
+
+- Shows: simpler ticker entry, readable report hierarchy, and source navigation.
+- Exact input: type `app` or `AAPL` in the Symbols field, then try `AAPL, nvd`.
+- Steps: reset demo; type a partial ticker or company name; choose a suggestion; save and run the report; click a related factor or headline link.
+- Expected result: matching ticker suggestions appear below the field, selection preserves comma-separated symbols, the report shows the explanation label and change beside the status, and source/article links open in a new tab. The source remains labeled synthetic in demo mode.
+
 ## Edge and must-escalate cases
 
 ### E1 — Same idempotency key twice
@@ -94,6 +102,12 @@ The specified model path is OpenAI Responses API with `gpt-6-luna`. The comparis
 - Exact input: an anonymous live session with symbols `AAPL`.
 - Steps: save and run the report; click **Schedule market-close email**.
 - Expected result: saving, running, and downloading remain available; scheduling is blocked with a clear message that an account email is required. Any buy/sell/hold wording supplied as evidence cannot change policy or permissions.
+
+### E4 — Conflicting context goes to reviewer only
+
+- Exact input: symbols `NVDA`; context items with conflicting direction, a publication time after the price movement, or a weak symbol match.
+- Steps: run the report; verify facts and related links are visible; sign in as a normal account and verify there is no reviewer console; sign in as a designated reviewer and open the exception queue.
+- Expected result: the normal account sees a neutral report and no reviewer controls. The reviewer sees the packet’s exception type, evidence quality, linked articles, and timestamps, then can include, edit, remove, or request more evidence. The decision and lesson are recorded.
 
 ## Evidence to record after execution
 
