@@ -189,7 +189,7 @@ body[data-input="keyboard"] .briefing-row, body[data-input="keyboard"] .range-pi
 .range-track { position: relative; height: 8px; border: 1px solid var(--color-muted-2); border-radius: var(--radius-pill); background: var(--color-muted-2); box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-ink) 8%, transparent); }
 .range-pin { position: absolute; top: -5px; bottom: -5px; left: var(--at); width: 3px; border-radius: var(--radius-pill); transform: translateX(-1px); animation: pin-in var(--dur-move) var(--ease-out) 80ms both; }
 .range-pin--current { background: var(--color-accent); }
-.range-pin--after-hours { background: var(--color-accent-2); }
+.range-pin--previous { background: var(--color-accent-2); }
 .range-scale { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-md); margin-top: var(--space-sm); font-size: var(--text-sm); }
 .range-scale > span:first-child, .range-end { display: flex; gap: var(--space-xs); align-items: baseline; }
 .range-label, .range-key { color: var(--color-ink-2); font-size: var(--text-xs); }
@@ -197,7 +197,7 @@ body[data-input="keyboard"] .briefing-row, body[data-input="keyboard"] .range-pi
 .range-key-item { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .range-key-item::before { content: ""; width: 3px; height: 10px; border-radius: var(--radius-pill); }
 .range-key-item--current::before { background: var(--color-accent); }
-.range-key-item--after-hours::before { background: var(--color-accent-2); }
+.range-key-item--previous::before { background: var(--color-accent-2); }
 
 .briefing-row h4 { margin: 0 0 var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
 .briefing-copy p { max-width: 60ch; color: var(--color-ink); font-size: var(--text-lg); line-height: 1.5; }

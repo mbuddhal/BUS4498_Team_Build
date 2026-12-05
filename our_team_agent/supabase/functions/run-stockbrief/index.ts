@@ -6,7 +6,6 @@ const ALLOWED_MODELS = new Set([MODEL, COMPARISON_MODEL]);
 const SKILL_VERSION = "stockbrief-briefing@1.0.0";
 const OPENAI_API_URL = "https://api.openai.com/v1/responses";
 const FINNHUB_API_URL = "https://finnhub.io/api/v1";
-const YAHOO_CHART_API_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const MAX_SYMBOLS = 20;
 const MAX_CONTEXT_ITEMS = 5;
 const REVIEWER_USER_IDS = new Set([
@@ -27,10 +26,6 @@ type Evidence = {
   high_price?: number;
   low_price?: number;
   close_price?: number;
-  after_hours_price?: number | null;
-  after_hours_percent_change?: number | null;
-  after_hours_observed_at?: string | null;
-  after_hours_source_name?: string | null;
   percent_change: number;
   market_status: string;
   report_scope?: "live" | "previous_close";
@@ -193,49 +188,6 @@ async function finnhubJson(path: string, apiKey: string) {
   }
 }
 
-async function yahooAfterHours(symbol: string) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  try {
-    const url = `${YAHOO_CHART_API_URL}/${encodeURIComponent(symbol)}?range=1d&interval=1m&includePrePost=true`;
-    const response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
-    if (!response.ok) return null;
-    const result = (await response.json())?.chart?.result?.[0];
-    const meta = result?.meta || {};
-    const timestamps = Array.isArray(result?.timestamp) ? result.timestamp : [];
-    const closes = Array.isArray(result?.indicators?.quote?.[0]?.close) ? result.indicators.quote[0].close : [];
-    const postStart = Number(meta.currentTradingPeriod?.post?.start);
-    const postEnd = Math.min(Number(meta.currentTradingPeriod?.post?.end) || Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
-    let postIndex = -1;
-    timestamps.forEach((timestamp: unknown, index: number) => {
-      const value = Number(timestamp);
-      if (Number.isFinite(value) && value >= postStart && value <= postEnd && Number.isFinite(Number(closes[index]))) postIndex = index;
-    });
-    const candlePrice = postIndex >= 0 ? Number(closes[postIndex]) : null;
-    const price = Number.isFinite(Number(meta.postMarketPrice)) ? Number(meta.postMarketPrice) : candlePrice;
-    if (!Number.isFinite(price) || price <= 0) return null;
-    const regularClose = Number(meta.regularMarketPrice);
-    const metadataChange = Number(meta.postMarketChangePercent);
-    const change = Number.isFinite(metadataChange)
-      ? metadataChange
-      : Number.isFinite(regularClose) && regularClose > 0
-        ? Number((((price - regularClose) / regularClose) * 100).toFixed(2))
-        : null;
-    const observedEpoch = Number(meta.postMarketTime) > 0 ? Number(meta.postMarketTime) : (postIndex >= 0 ? Number(timestamps[postIndex]) : 0);
-    const observedAt = observedEpoch > 0 ? new Date(observedEpoch * 1000).toISOString() : new Date().toISOString();
-    return {
-      price,
-      percent: Number.isFinite(change) ? change : null,
-      observed_at: observedAt,
-      source_name: "Yahoo Finance extended-hours quote",
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 async function searchFinnhubSymbols(query: string, apiKey: string) {
   const payload = await finnhubJson(`/search?q=${encodeURIComponent(query)}`, apiKey);
   const symbols = Array.isArray(payload?.result) ? payload.result : [];
@@ -284,19 +236,6 @@ async function retrieveFinnhubEvidence(symbols: string[], apiKey: string, report
       source_url: "https://finnhub.io/",
       freshness_seconds: Math.max(0, Math.round((now.getTime() - new Date(observedAt).getTime()) / 1000)),
     };
-
-    if (reportScope === "live") {
-      const afterHours = await yahooAfterHours(symbol);
-      if (afterHours) {
-        market = {
-          ...market,
-          after_hours_price: afterHours.price,
-          after_hours_percent_change: afterHours.percent,
-          after_hours_observed_at: afterHours.observed_at,
-          after_hours_source_name: afterHours.source_name,
-        };
-      }
-    }
 
     if (reportScope === "previous_close") {
       try {
@@ -401,7 +340,7 @@ function reportEmailContent(result: any, schedule: any) {
     const factors = Array.isArray(briefingItem.contributing_factors) ? briefingItem.contributing_factors.slice(0, 3) : [];
     return {
       symbol: item.symbol,
-      facts: `${item.symbol}: current ${formatMoney(item.price)} · open ${formatMoney(item.open_price)} · high ${formatMoney(item.high_price)} · low ${formatMoney(item.low_price)} · after-hours ${formatMoney(item.after_hours_price)} (${formatPercent(item.after_hours_percent_change)}) · change ${formatPercent(item.percent_change)}`,
+      facts: `${item.symbol}: current ${formatMoney(item.price)} · open ${formatMoney(item.open_price)} · high ${formatMoney(item.high_price)} · low ${formatMoney(item.low_price)} · change ${formatPercent(item.percent_change)}`,
       explanation,
       factors,
       headlines,
