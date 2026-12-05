@@ -70,9 +70,9 @@ function packetEvidenceFor(item: any, contextEvidence: ContextEvidence[]) {
   return supplied.length ? supplied : direct;
 }
 
-function factorsFromReviewEvidence(evidence: any[]) {
+function factorsFromReviewEvidence(evidence: any[], symbol = "this ticker") {
   return (Array.isArray(evidence) ? evidence : []).filter((item) => item?.source_url && (item?.claim || item?.summary)).slice(0, MAX_CONTEXT_ITEMS).map((item) => ({
-    summary: String(item.summary || item.claim),
+    summary: String(item.summary || `The linked ${item.source_name || "news"} coverage may provide context for ${symbol}'s movement; it does not establish a single cause.`),
     source_url: String(item.source_url),
     published_at: item.published_at || "",
     confidence: "possible",
@@ -287,7 +287,7 @@ function composeDryRun(symbols: string[], marketEvidence: Evidence[], contextEvi
     const market = marketEvidence.find((item) => item.symbol === symbol);
     const context = contextEvidence.filter((item) => item.symbol === symbol).slice(0, MAX_CONTEXT_ITEMS);
     const held = !market || market.freshness_seconds > 900;
-    const contributingFactors = context.map((item) => ({ summary: item.claim, source_url: item.source_url, published_at: item.published_at || "", confidence: "possible" }));
+    const contributingFactors = context.map((item) => ({ summary: `The linked ${item.source_name || "news"} coverage may provide context for ${symbol}'s movement; it does not establish a single cause.`, source_url: item.source_url, published_at: item.published_at || "", confidence: "possible" }));
     const reviewReason = !market ? "missing_evidence" : market.freshness_seconds > 900 ? "stale_evidence" : "";
     return {
       symbol,
@@ -445,7 +445,7 @@ function localDateKey(schedule: any, date = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-async function callOpenAI(model: string, apiKey: string, instructions: string, input: string) {
+async function callOpenAI(model: string, apiKey: string, instructions: string, input: string, schema = outputSchema, name = "stockbrief_output") {
   const response = await fetch(OPENAI_API_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -455,7 +455,7 @@ async function callOpenAI(model: string, apiKey: string, instructions: string, i
       instructions,
       input,
       reasoning: { effort: "low" },
-      text: { format: { type: "json_schema", name: "stockbrief_output", strict: true, schema: outputSchema } },
+       text: { format: { type: "json_schema", name, strict: true, schema } },
     }),
   });
   const responseBody = await response.json().catch(() => ({}));
@@ -470,6 +470,49 @@ async function callOpenAI(model: string, apiKey: string, instructions: string, i
   }
   if (containsProhibitedAdvice({ overall_note: output.overall_note, briefing: output.briefing })) throw new Error("policy_validation_failed");
   return { output, usage };
+}
+
+async function rewriteContributingFactors(apiKey: string, symbol: string, evidence: any[]) {
+  const supplied = (Array.isArray(evidence) ? evidence : []).filter((item) => item?.source_url && (item?.claim || item?.summary)).slice(0, MAX_CONTEXT_ITEMS);
+  if (!supplied.length) return [];
+  const instructions = [
+    "Rewrite supplied news evidence into concise, neutral possible contributing factors for StockBrief.",
+    "Use your own wording; do not copy or lightly repeat the headline.",
+    "Do not claim that an article caused the price movement. Say it may provide context.",
+    "Use only supplied evidence. Preserve each source_url exactly and do not invent details or timestamps.",
+    "Return an empty list when an item is not relevant enough to phrase safely.",
+  ].join(" ");
+  const input = JSON.stringify({ symbol, evidence: supplied });
+  const { output } = await callOpenAI(MODEL, apiKey, instructions, input, factorOutputSchema, "stockbrief_factor_rewrite");
+  const allowed = new Map(supplied.map((item) => [String(item.source_url), item]));
+  return (Array.isArray(output?.factors) ? output.factors : []).map((factor: any) => {
+    const source = allowed.get(String(factor?.source_url || ""));
+    if (!source || !String(factor?.summary || "").trim()) return null;
+    return {
+      summary: String(factor.summary).trim(),
+      source_url: String(source.source_url),
+      published_at: source.published_at || String(factor.published_at || ""),
+      confidence: factor.confidence === "strong" ? "strong" : "possible",
+    };
+  }).filter((factor: any) => factor && factor.summary.toLowerCase() !== String(allowed.get(factor.source_url)?.claim || "").trim().toLowerCase()).slice(0, 3);
+}
+
+function normalizedText(value: unknown) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+async function ensureDistinctFactorWording(output: any, contextEvidence: ContextEvidence[], apiKey: string) {
+  for (const item of Array.isArray(output?.briefing) ? output.briefing : []) {
+    const context = contextEvidence.filter((evidence) => evidence.symbol === item.symbol).slice(0, MAX_CONTEXT_ITEMS);
+    const duplicate = (Array.isArray(item.contributing_factors) ? item.contributing_factors : []).some((factor: any) => {
+      const source = context.find((evidence) => evidence.source_url === factor?.source_url);
+      return source && normalizedText(factor.summary) === normalizedText(source.claim);
+    });
+    if (!duplicate) continue;
+    let rewritten: any[] = [];
+    try { rewritten = await rewriteContributingFactors(apiKey, item.symbol, context); } catch { /* Use the safe wording below. */ }
+    item.contributing_factors = rewritten.length ? rewritten : factorsFromReviewEvidence(context, item.symbol);
+  }
 }
 
 async function processDueSchedules(admin: any, supabaseUrl: string, startedAt: number) {
@@ -563,6 +606,28 @@ const outputSchema = {
     },
   },
   required: ["overall_note", "briefing"],
+};
+
+const factorOutputSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    factors: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          summary: { type: "string" },
+          source_url: { type: "string" },
+          published_at: { type: "string" },
+          confidence: { type: "string", enum: ["possible", "strong"] },
+        },
+        required: ["summary", "source_url", "published_at", "confidence"],
+      },
+    },
+  },
+  required: ["factors"],
 };
 
 async function main(req: Request) {
@@ -719,7 +784,12 @@ async function main(req: Request) {
         reviewedItem.support_status = "supported";
         reviewedItem.review_reason = "";
         if (decision !== "rejected" && (!Array.isArray(reviewedItem.contributing_factors) || !reviewedItem.contributing_factors.length)) {
-          reviewedItem.contributing_factors = factorsFromReviewEvidence(packet.evidence);
+          let rewrittenFactors: any[] = [];
+          const openaiKey = Deno.env.get("OPENAI_API_KEY");
+          if (openaiKey) {
+            try { rewrittenFactors = await rewriteContributingFactors(openaiKey, packet.symbol, packet.evidence); } catch { /* Use the neutral evidence fallback below. */ }
+          }
+          reviewedItem.contributing_factors = rewrittenFactors.length ? rewrittenFactors : factorsFromReviewEvidence(packet.evidence, packet.symbol);
         }
         if (decision === "edited") reviewedItem.explanation = editedWording;
         if (decision === "rejected") {
@@ -786,6 +856,7 @@ async function main(req: Request) {
     "Use only the supplied evidence. Never invent prices, events, causes, citations, or freshness.",
     "Describe movement without giving buy, sell, or hold advice. Suggestions must be neutral monitoring topics only.",
     "Use same-day or previous-close-to-report-time context when naming possible contributing factors. Every factor must copy an exact supplied source_url and publication time when available.",
+    "Write each contributing-factor summary in your own concise wording; never copy or lightly repeat the linked headline. A factor is a possible context, not a proven cause, and must add a distinct interpretation without inventing facts.",
     "If sources conflict, evidence is missing/stale, an article is poorly matched, or wording would overstate the evidence, set review_required true, set support_status to held_for_review, name a review_reason, and keep the market facts plus a neutral explanation available.",
     "A factor with review_required false must be phrased as a possible contributor or consistent context, never as a proven cause. If no factor is supportable, return an empty contributing_factors array and a neutral explanation.",
     "Every citation must be copied exactly from a supplied source_url. Include limitations when evidence is missing or stale.",
@@ -796,6 +867,7 @@ async function main(req: Request) {
   if (dryRun) {
     try {
       const { output, usage } = await callOpenAI(requestedModel, openaiKey, instructions, input);
+      await ensureDistinctFactorWording(output, contextEvidence, openaiKey);
       const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review" || item.review_required === true);
       return json({ ...responseEnvelope(needsReview ? "held" : "approved", needsReview ? ["evidence_gap_requires_review"] : ["evidence_checked"], true, startedAt, usage), model: requestedModel, report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, briefing: output.briefing, output, skill: SKILL_VERSION, checked_controls: ["pause", "symbol_limit", "freshness", "source_metadata", "non_advice", "duplicate_key"], memory: "dry_run_does_not_read_or_write_lessons" });
     } catch (error) {
@@ -806,6 +878,7 @@ async function main(req: Request) {
 
   try {
     const { output, usage } = await callOpenAI(MODEL, openaiKey, instructions, input);
+    await ensureDistinctFactorWording(output, contextEvidence, openaiKey);
 
     const needsReview = output.briefing.some((item: any) => item.support_status === "held_for_review" || item.review_required === true);
     const persistedOutput = { ...output, report_scope: reportScope, market_evidence: marketEvidence, context_evidence: contextEvidence, usage };

@@ -246,9 +246,9 @@
     block.append(list); container.append(block);
   }
 
-  function factorsFromEvidence(evidence = []) {
+  function factorsFromEvidence(evidence = [], symbol = 'this ticker') {
     return (Array.isArray(evidence) ? evidence : []).filter((item) => item?.source_url && (item?.summary || item?.claim)).slice(0, 3).map((item) => ({
-      summary: item.summary || item.claim,
+      summary: item.summary || `The linked ${item.source_name || 'news'} coverage may provide context for ${symbol}'s movement; it does not establish a single cause.`,
       source_url: item.source_url || item.url,
       published_at: item.published_at || '',
       confidence: 'possible',
@@ -527,7 +527,7 @@
       const packet = packets.get(symbol);
       const contributingFactors = Array.isArray(item.contributing_factors) && item.contributing_factors.length
         ? item.contributing_factors
-        : (!isPendingReviewPacket(packet) ? factorsFromEvidence(packet?.evidence) : []);
+        : (!isPendingReviewPacket(packet) ? factorsFromEvidence(packet?.evidence, symbol) : []);
       return { symbol, company: market.company || 'Market observation', price: market.price, open_price: market.open_price, high_price: market.high_price, low_price: market.low_price, comparison_price: market.comparison_price, close_price: market.close_price, percent_change: market.percent_change, market_status: market.market_status, observed_at: market.observed_at, source: market.source_name || 'Finnhub Stock API', source_url: market.source_url || null, reportScope: scope, copy: item.explanation || 'No explanation returned.', held: item.support_status === 'held_for_review' || item.review_required === true, contributing_factors: contributingFactors, review_reason: item.review_reason || null, evidence_quality: item.evidence_quality || null, headlines: contexts.get(symbol) || [], packet_id: packet?.id || null };
     });
   }
@@ -692,8 +692,8 @@
     const localPacket = packets.find((item) => packet.packetId ? item.packetId === packet.packetId : item === packet || (item.symbol === packet.symbol && isPendingReviewPacket(item))) || (packet.packetId ? null : packet);
     if (localPacket && localPacket !== packet) localPacket.decision = decision;
     const card = latest?.cards?.find((item) => item.symbol === packet.symbol);
-    if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; if (!card.contributing_factors?.length) card.contributing_factors = factorsFromEvidence(packet.evidence); }
-    else if (card && decision === 'edited') { card.held = false; card.reviewState = 'edited'; card.copy = editedWording; if (!card.contributing_factors?.length) card.contributing_factors = factorsFromEvidence(packet.evidence); }
+    if (card && decision === 'approved') { card.held = false; card.reviewState = 'approved'; if (!card.contributing_factors?.length) card.contributing_factors = factorsFromEvidence(packet.evidence, packet.symbol); }
+    else if (card && decision === 'edited') { card.held = false; card.reviewState = 'edited'; card.copy = editedWording; if (!card.contributing_factors?.length) card.contributing_factors = factorsFromEvidence(packet.evidence, packet.symbol); }
     else if (card && decision === 'rejected') { card.held = false; card.reviewState = 'rejected'; card.copy = 'The market movement is visible, but the available coverage was not strong enough to include a specific contributing factor.'; card.contributing_factors = []; }
     else if (card) card.reviewState = 'needs_more_evidence';
     const nextPacket = decision === 'needs_more_evidence' ? null : selectedReviewGroup?.packets.find((item) => item !== packet && isPendingReviewPacket(item));
