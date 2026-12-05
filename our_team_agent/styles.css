@@ -199,7 +199,7 @@ body[data-input="keyboard"] .briefing-row, body[data-input="keyboard"] .range-pi
 .range-key-item--current::before { background: var(--color-accent); }
 .range-key-item--previous::before { background: var(--color-accent-2); }
 
-.briefing-row h4 { margin: 0 0 var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
+.briefing-row h4 { margin: 0 0 var(--space-xs); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.03em; }
 .briefing-copy p { max-width: 60ch; color: var(--color-ink); font-size: var(--text-lg); line-height: 1.5; }
 .factor-list, .news-list { margin: 0; padding: 0; list-style: none; display: grid; }
 .factor-list li { display: grid; gap: var(--space-2xs); padding-block: var(--space-xs); color: var(--color-ink-2); }
