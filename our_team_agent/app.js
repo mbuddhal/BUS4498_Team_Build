@@ -223,7 +223,9 @@
     return link;
   }
 
-  function renderFactors(container, factors = [], held = false) {
+  function normalizedText(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+
+  function renderFactors(container, factors = [], held = false, headlines = [], symbol = 'this ticker') {
     const block = makeNode('section', 'factor-block');
     block.append(makeNode('h4', '', 'Possible contributing factors'));
     if (!Array.isArray(factors) || !factors.length) {
@@ -236,7 +238,11 @@
     const list = makeNode('ul', 'factor-list');
     factors.slice(0, 3).forEach((factor) => {
       const li = makeNode('li');
-      li.append(makeNode('span', 'factor-text', factor.summary || factor.claim || 'Related market context'));
+      const duplicateHeadline = headlines.find((headline) => normalizedText(headline.claim || headline.headline) === normalizedText(factor.summary || factor.claim));
+      const summary = duplicateHeadline
+        ? `The linked ${duplicateHeadline.source_name || 'news'} coverage may provide context for ${symbol}'s movement; it does not establish a single cause.`
+        : (factor.summary || factor.claim || 'Related market context');
+      li.append(makeNode('span', 'factor-text', summary));
       const meta = makeNode('span', 'factor-meta');
       if (factor.source_url || factor.url) meta.append(makeLink('news-link', 'Read article', factor.source_url || factor.url));
       if (factor.published_at) meta.append(makeNode('time', 'factor-time num', formatDate(factor.published_at)));
@@ -336,7 +342,7 @@
     details.setAttribute('aria-label', 'Brief explanation');
     details.append(makeNode('p', '', card.copy || 'No explanation returned.'));
     row.append(details);
-    renderFactors(row, card.contributing_factors, card.held);
+    renderFactors(row, card.contributing_factors, card.held, card.headlines, card.symbol);
 
     const news = makeNode('section', 'news-block');
     news.append(makeNode('h4', '', 'Headlines'));
