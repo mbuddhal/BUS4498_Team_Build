@@ -202,10 +202,27 @@ async function yahooAfterHours(symbol: string) {
     if (!response.ok) return null;
     const result = (await response.json())?.chart?.result?.[0];
     const meta = result?.meta || {};
-    const price = Number(meta.postMarketPrice);
+    const timestamps = Array.isArray(result?.timestamp) ? result.timestamp : [];
+    const closes = Array.isArray(result?.indicators?.quote?.[0]?.close) ? result.indicators.quote[0].close : [];
+    const postStart = Number(meta.currentTradingPeriod?.post?.start);
+    const postEnd = Math.min(Number(meta.currentTradingPeriod?.post?.end) || Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
+    let postIndex = -1;
+    timestamps.forEach((timestamp: unknown, index: number) => {
+      const value = Number(timestamp);
+      if (Number.isFinite(value) && value >= postStart && value <= postEnd && Number.isFinite(Number(closes[index]))) postIndex = index;
+    });
+    const candlePrice = postIndex >= 0 ? Number(closes[postIndex]) : null;
+    const price = Number.isFinite(Number(meta.postMarketPrice)) ? Number(meta.postMarketPrice) : candlePrice;
     if (!Number.isFinite(price) || price <= 0) return null;
-    const change = Number(meta.postMarketChangePercent);
-    const observedAt = Number(meta.postMarketTime) > 0 ? new Date(Number(meta.postMarketTime) * 1000).toISOString() : new Date().toISOString();
+    const regularClose = Number(meta.regularMarketPrice);
+    const metadataChange = Number(meta.postMarketChangePercent);
+    const change = Number.isFinite(metadataChange)
+      ? metadataChange
+      : Number.isFinite(regularClose) && regularClose > 0
+        ? Number((((price - regularClose) / regularClose) * 100).toFixed(2))
+        : null;
+    const observedEpoch = Number(meta.postMarketTime) > 0 ? Number(meta.postMarketTime) : (postIndex >= 0 ? Number(timestamps[postIndex]) : 0);
+    const observedAt = observedEpoch > 0 ? new Date(observedEpoch * 1000).toISOString() : new Date().toISOString();
     return {
       price,
       percent: Number.isFinite(change) ? change : null,
