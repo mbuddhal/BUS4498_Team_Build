@@ -1,6 +1,6 @@
 **BUS 4498 Team Build**
 
-> **Problem to be solved**: Busy students often lack the time to continuously monitor stock prices and financial news while balancing classes, assignments, and other commitments. The baseline is that students may spend 15 to 30 minutes a day manually checking several websites, or miss important market updates entirely. Our system lets users choose stocks for a watchlist, automatically tracks price changes and related news, and emails a short summary at market open and close so they can stay informed in just a few minutes.
+> **Problem to be solved**: Busy students often lack the time to continuously monitor stock prices and financial news while balancing classes, assignments, and other commitments. The baseline is that students may spend 15 to 30 minutes a day manually checking several websites, or miss important market updates entirely. Our system lets users choose stocks for a watchlist, automatically tracks price changes and related news, and can schedule a short market-close summary so they can stay informed in just a few minutes.
 
 ## Team Charter
 
