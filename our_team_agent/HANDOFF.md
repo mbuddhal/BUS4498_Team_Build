@@ -48,7 +48,7 @@ Run these from the live link with the professor test account unless a case expli
 
 ### N3 — Run a live report with external market data
 
-- Input: saved symbols `AAPL, MSFT`; run key `prof-N3-live`.
+- Input: saved symbols `AAPL, MSFT`.
 - Steps: click **Run live report**.
 - Expected result: one card per symbol shows price fields, percent change, Finnhub source metadata, same-day related headlines, and linked article URLs. The Skill status is loaded, explanations remain neutral, and no trade direction appears. If the model provider is temporarily unavailable, the report remains labeled as a fallback or fails safely rather than inventing data.
 
