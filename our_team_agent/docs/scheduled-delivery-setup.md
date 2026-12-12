@@ -7,6 +7,8 @@ The app now has the complete server-side delivery path, but delivery is intentio
 3. A report with a pending explanation review is not emailed.
 4. Resend accepts the resulting text/HTML email and the database records the provider message ID and delivery status.
 
+For the current classroom demo, the schedule-save path is live but the configured Resend test sender is restricted to Zoe's verified recipient. The disposable professor account can demonstrate that a schedule is saved, but it should not be used to claim inbox delivery. General recipient delivery requires a verified sending domain and the scheduler setup below.
+
 The provider's `accepted` status means Resend accepted the API request; it is not a guarantee that the message reached the inbox.
 
 ## One-time provider setup

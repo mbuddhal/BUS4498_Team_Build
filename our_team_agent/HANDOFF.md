@@ -64,11 +64,11 @@ Run these from the live link with the professor test account unless a case expli
 - Steps: click **Schedule market-close email**.
 - Expected result: one account-scoped schedule is saved for `stockbrief-demo@example.com`. The schedule is accepted by the app, but no inbox receipt is expected because the test address is reserved and the current Resend test sender is configured for Zoe's recipient only.
 
-### E1 — Unsaved watchlist change
+### E1 — Unsaved watchlist change is auto-saved
 
 - Input: change the saved watchlist from `AAPL` to `TSLA` without clicking **Save watchlist**.
 - Steps: click **Run live report** without saving the changed symbol.
-- Expected result: the run is refused with a clear “save the updated symbols first” message. No provider call or new report is created.
+- Expected result: StockBrief detects that the form differs from the saved watchlist, automatically saves the updated symbols, and then runs the report. The status confirms the saved ticker and the new report uses `TSLA`. This is intentional current behavior; the app does not refuse the run or create a report for the old watchlist.
 
 ### E2 — Invalid ticker format
 
